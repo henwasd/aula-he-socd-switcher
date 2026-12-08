@@ -1,0 +1,19 @@
+# Build outputs
+dist/
+bin/
+obj/
+src/bin/
+src/obj/
+
+# User runtime state & personal keyboard backups/profiles
+config.json
+profiles/
+keymatrix-backup.bin
+watcher.log
+
+# IDE / OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store
