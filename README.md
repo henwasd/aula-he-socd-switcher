@@ -6,15 +6,17 @@ Aplicativo nativo com interface gráfica para Windows (~65 KB, zero dependência
 
 ---
 
-## Principais recursos (v1.1+)
+## Principais recursos (v1.2+)
 
-- **Interface gráfica dark-mode + Bandeja do Sistema (System Tray):**
-  - Botões diretos **ATIVAR SOCD (Normal)** e **DESATIVAR SOCD (CS2)** com indicador de status em tempo real e leitura de firmware/bateria.
-  - **Regras por processo configuráveis:** escolha qualquer `.exe` (digitando ou pelo seletor **"Escolher aberto..."** que lista todos os jogos/apps em execução), marque/desmarque se a regra está ativa e defina se aquele processo deve **Desativar SOCD** ou **Ativar SOCD**.
+- **Instalador nativo para Windows (`AulaSocdSwitcher-Setup.exe`):**
+  - Instala em `%LOCALAPPDATA%\Programs\AulaSocdSwitcher` (sem precisar de Admin/UAC), cria atalhos no Menu Iniciar e Área de Trabalho, ativa a inicialização automática com o Windows (`--minimized`) e registra desinstalador em *Configurações -> Aplicativos*.
+- **Interface minimalista dark-mode + Bandeja do Sistema (System Tray):**
+  - Barra de título escura nativa do Windows 11, alta nitidez DPI e janela compacta (`400 × 470`).
+  - **Botão grande central:** 1 clique alterna entre **SOCD: LIGADO** e **SOCD: DESLIGADO**, com status e bateria do teclado no topo.
+  - **Minimizar para a bandeja:** clicar em Minimizar (`_`) ou Fechar (`X`) envia direto para a bandeja de notificações (clique esquerdo no ícone reabre a janela).
+  - **Regras por processo configuráveis:** adicione qualquer jogo/app (digitando ou pelo botão **"Escolher..."**), clique na tag para alternar entre **Desativar SOCD** e **Ativar SOCD**, ou remova no `×`.
   - **Prioridade de segurança anti-VAC:** se mais de um processo da lista estiver aberto ao mesmo tempo, qualquer regra ativa de **Desativar SOCD** tem prioridade sobre **Ativar SOCD**.
-  - **Ação padrão em repouso:** escolha o que fazer quando nenhum processo da lista estiver aberto (*Ativar SOCD*, *Desativar SOCD* ou *Manter estado atual*).
-  - **Snapshots de perfil completo (opcional):** salve `normal.json` e `cs2.json` direto pela interface para trocar também a **cor/LEDs por tecla** e **Game Mode** junto com o SOCD.
-  - **Iniciar com o Windows (`--minimized`):** inicia silenciosamente direto na bandeja com 1 clique, sem precisar de privilégio de Administrador.
+  - **Perfis completos (opcional):** em `Opções ▾`, salve `normal.json` e `cs2.json` para trocar também a **cor/LEDs por tecla** e **Game Mode** junto com o SOCD.
 
 ---
 
@@ -32,11 +34,12 @@ O aplicativo faz descoberta automática de qualquer teclado magnético AULA/SONi
 
 ---
 
-## Download do `.exe` (GitHub Actions / Releases)
+## Download (GitHub Releases / Actions)
 
-1. Baixe `AulaSocdSwitcher.exe` na aba **[Releases](../../releases)** (ou nos *Artifacts* da aba **Actions**).
-2. Coloque o executável em uma pasta fixa (ex.: `C:\Tools\AulaSocdSwitcher\AulaSocdSwitcher.exe`) e dê duplo clique.
-3. Configure suas regras de processos na interface, marque **Iniciar com o Windows (na bandeja)** e pronto! Ao fechar no `X`, o app continua monitorando na bandeja (duplo clique no ícone da bandeja reabre a janela).
+1. Acesse a aba **[Releases](../../releases)** e baixe:
+   - **`AulaSocdSwitcher-Setup.exe`** *(recomendado)* — instalador com 1 clique, atalhos, inicialização automática com o Windows e desinstalador oficial.
+   - **`AulaSocdSwitcher.exe`** — versão portátil standalone (sem instalação).
+2. Ao instalar e abrir, o app já fica pronto para controlar o SOCD manualmente e monitorar os processos configurados (minimizar envia direto para a bandeja).
 
 ---
 

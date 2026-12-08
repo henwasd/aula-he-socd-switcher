@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -16,16 +17,19 @@ namespace AulaSocdSwitcher
         private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string StartupValueName = "AulaSocdSwitcher";
 
-        private static readonly Color BgWindow = Color.FromArgb(18, 21, 28);
-        private static readonly Color BgCard = Color.FromArgb(26, 31, 42);
-        private static readonly Color BgInput = Color.FromArgb(34, 40, 54);
-        private static readonly Color BorderCard = Color.FromArgb(46, 54, 72);
-        private static readonly Color TextPrimary = Color.FromArgb(240, 244, 250);
-        private static readonly Color TextMuted = Color.FromArgb(156, 168, 190);
-        private static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
-        private static readonly Color AccentGreen = Color.FromArgb(34, 197, 94);
-        private static readonly Color AccentRed = Color.FromArgb(239, 68, 68);
-        private static readonly Color AccentAmber = Color.FromArgb(245, 158, 11);
+        private static readonly Color BgWindow = Color.FromArgb(20, 22, 27);
+        private static readonly Color BgSurface = Color.FromArgb(29, 32, 40);
+        private static readonly Color BgSurfaceHover = Color.FromArgb(38, 42, 52);
+        private static readonly Color BorderSubtle = Color.FromArgb(46, 51, 64);
+        private static readonly Color TextPrimary = Color.FromArgb(242, 244, 248);
+        private static readonly Color TextMuted = Color.FromArgb(148, 156, 174);
+        private static readonly Color ColorGreen = Color.FromArgb(34, 197, 94);
+        private static readonly Color ColorRed = Color.FromArgb(239, 68, 68);
+        private static readonly Color ColorAmber = Color.FromArgb(245, 158, 11);
+        private static readonly Color ColorBlue = Color.FromArgb(59, 130, 246);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         private readonly string _baseDir;
         private readonly string _configPath;
@@ -36,42 +40,38 @@ namespace AulaSocdSwitcher
 
         private readonly NotifyIcon _notify;
         private readonly ToolStripMenuItem _trayStatus;
-        private readonly ToolStripMenuItem _trayToggleMonitor;
         private readonly System.Windows.Forms.Timer _pollTimer;
 
         private readonly Icon _iconSocdOn;
         private readonly Icon _iconSocdOff;
         private readonly Icon _iconWarn;
 
-        // UI Controls
-        private Label _lblBadge;
-        private Label _lblDeviceSubtitle;
-        private Label _lblProfileStatus;
-        private Button _btnSocdOn;
-        private Button _btnSocdOff;
-        private Button _btnRefreshDevice;
-        private Button _btnSaveNormal;
-        private Button _btnSaveCs2;
-
-        private CheckBox _chkAutoMonitor;
-        private ComboBox _cmbIdleDefault;
-        private ListView _lvRules;
-        private TextBox _txtNewProcess;
-        private ComboBox _cmbNewAction;
-        private Button _btnToggleAction;
-        private Button _btnRemoveRule;
-
+        // UI limpa e minimalista
+        private Label _lblDevice;
+        private RoundedButton _btnSocdToggle;
+        private Label _lblStatusHint;
+        private FlowLayoutPanel _rulesPanel;
+        private TextBox _txtProcess;
+        private RoundedButton _btnAdd;
+        private RoundedButton _btnPick;
         private CheckBox _chkStartup;
-        private CheckBox _chkMinToTray;
-        private CheckBox _chkNotifications;
-        private TextBox _txtLog;
+        private Button _btnMore;
+        private ContextMenuStrip _moreMenu;
+        private ToolStripMenuItem _menuAutoMonitor;
 
         private bool _allowClose = false;
         private bool _updatingUi = false;
+        private bool _initialHiddenApplied = false;
         private bool _busy = false;
-        private string _appliedAction = ""; // ACTION_ENABLE_SOCD | ACTION_DISABLE_SOCD
+        private bool _socdCurrentlyOn = true;
+        private string _appliedAction = "";
         private DateTime _lastErrorAt = DateTime.MinValue;
         private volatile bool _stopSignalThread = false;
+        private HashSet<string> _lastRunning = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private float _dpiScale = 1.0f;
+
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
 
         public MainForm(string baseDir, AppConfig config, bool startMinimized, EventWaitHandle showUiEvent)
         {
@@ -82,71 +82,75 @@ namespace AulaSocdSwitcher
             _startMinimized = startMinimized;
             _showUiEvent = showUiEvent;
 
-            _iconSocdOn = CreateCircleIcon(AccentRed);    // Vermelho: SOCD ON (Normal / Valorant)
-            _iconSocdOff = CreateCircleIcon(AccentGreen); // Verde: SOCD OFF (CS2 / seguro)
-            _iconWarn = CreateCircleIcon(AccentAmber);    // Amarelo: aguardando/erro
+            using (var g = CreateGraphics())
+            {
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96f);
+            }
 
-            Text = "AULA HE SOCD & Profile Switcher";
+            _iconSocdOn = CreateCircleIcon(ColorRed);
+            _iconSocdOff = CreateCircleIcon(ColorGreen);
+            _iconWarn = CreateCircleIcon(ColorAmber);
+
+            Text = "AULA SOCD";
             Icon = _iconSocdOn;
-            Size = new Size(760, 680);
-            MinimumSize = new Size(740, 640);
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(S(400), S(470));
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = BgWindow;
             ForeColor = TextPrimary;
             Font = new Font("Segoe UI", 9.5f);
+            DoubleBuffered = true;
 
-            BuildLayout();
+            BuildUi();
+            BuildMoreMenu();
 
             // Tray Icon
             var trayMenu = new ContextMenuStrip();
-            _trayStatus = new ToolStripMenuItem("Status: iniciando...") { Enabled = false };
+            _trayStatus = new ToolStripMenuItem("SOCD: LIGADO") { Enabled = false };
             trayMenu.Items.Add(_trayStatus);
             trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("Abrir janela", null, (s, e) => RestoreFromTray());
-            trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("Ativar SOCD agora (Normal)", null, (s, e) => ApplySocdAsync(true, "manual"));
-            trayMenu.Items.Add("Desativar SOCD agora (CS2)", null, (s, e) => ApplySocdAsync(false, "manual"));
-            _trayToggleMonitor = new ToolStripMenuItem("Monitoramento automatico")
-            {
-                CheckOnClick = true,
-                Checked = _config.AutoMonitorEnabled
-            };
-            _trayToggleMonitor.Click += (s, e) =>
-            {
-                _chkAutoMonitor.Checked = _trayToggleMonitor.Checked;
-            };
-            trayMenu.Items.Add(_trayToggleMonitor);
+            trayMenu.Items.Add("Abrir", null, (s, e) => RestoreFromTray());
+            trayMenu.Items.Add("Ativar SOCD", null, (s, e) => ApplySocdAsync(true, "manual"));
+            trayMenu.Items.Add("Desativar SOCD", null, (s, e) => ApplySocdAsync(false, "manual"));
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Sair", null, (s, e) => ExitApplication());
 
             _notify = new NotifyIcon
             {
                 Icon = _iconSocdOn,
-                Text = "AULA HE SOCD Switcher",
+                Text = "AULA SOCD",
                 Visible = true,
                 ContextMenuStrip = trayMenu
             };
+            _notify.MouseClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left) RestoreFromTray();
+            };
             _notify.DoubleClick += (s, e) => RestoreFromTray();
 
-            LoadConfigIntoUi();
-            UpdateProfileStatusLabel();
+            _updatingUi = true;
+            _chkStartup.Checked = IsStartupEnabled();
+            _updatingUi = false;
 
-            // Estado inicial sem trafego HID desnecessario se nenhum processo de desativacao estiver aberto
             var initEval = ProcessMonitor.Evaluate(_config);
+            _lastRunning = initEval.RunningRuleProcesses ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             if (_config.AutoMonitorEnabled && initEval.DesiredAction == AppConfig.ACTION_DISABLE_SOCD)
             {
-                Log("Iniciado com " + initEval.MatchedProcess + " aberto — aplicara SOCD OFF.");
-                UpdateStatusIndicator("DESATIVANDO...", AccentAmber, _iconWarn);
+                _socdCurrentlyOn = false;
+                UpdateToggleVisual("APLICANDO...", "Detectado: " + initEval.MatchedProcess, ColorAmber, _iconWarn);
             }
             else
             {
                 _appliedAction = AppConfig.ACTION_ENABLE_SOCD;
-                UpdateStatusIndicator("SOCD LIGADO", AccentRed, _iconSocdOn);
-                Log("Watcher pronto. Monitoramento automatico: " + (_config.AutoMonitorEnabled ? "ATIVO" : "PAUSADO") + ".");
+                _socdCurrentlyOn = true;
+                UpdateToggleVisual("SOCD: LIGADO", "Clique para desativar manualmente", ColorRed, _iconSocdOn);
             }
 
-            RefreshRulesRunningStatus(initEval.RunningRuleProcesses);
-            RefreshDeviceInfoAsync(silent: true);
+            RenderRuleRows();
+            RefreshDeviceAsync();
 
             _pollTimer = new System.Windows.Forms.Timer { Interval = _config.PollIntervalMs };
             _pollTimer.Tick += OnPollTick;
@@ -154,464 +158,383 @@ namespace AulaSocdSwitcher
 
             StartSecondInstanceListener();
 
-            if (_startMinimized)
+            if (_startMinimized) ShowInTaskbar = false;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyDarkTitleBar(Handle);
+        }
+
+        public static void ApplyDarkTitleBar(IntPtr hwnd)
+        {
+            try
             {
-                WindowState = FormWindowState.Minimized;
+                int val = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref val, sizeof(int));
+            }
+            catch { }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (_startMinimized && !_initialHiddenApplied)
+            {
+                _initialHiddenApplied = true;
+                if (!IsHandleCreated) CreateHandle();
+                base.SetVisibleCore(false);
+                return;
+            }
+            base.SetVisibleCore(value);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (WindowState == FormWindowState.Minimized)
+            {
+                Hide();
                 ShowInTaskbar = false;
-                Load += (s, e) => Hide();
             }
         }
 
-        private void BuildLayout()
+        private void BuildUi()
         {
-            // ---- Header ----
-            var header = new Panel
+            // 1. Dispositivo (linha sutil no topo)
+            _lblDevice = new Label
             {
-                Location = new Point(16, 12),
-                Size = new Size(712, 58),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                BackColor = BgWindow
-            };
-            var lblTitle = new Label
-            {
-                Text = "AULA HE SOCD & Profile Switcher",
-                Font = new Font("Segoe UI", 14f, FontStyle.Bold),
-                ForeColor = TextPrimary,
-                Location = new Point(0, 2),
-                AutoSize = true
-            };
-            _lblDeviceSubtitle = new Label
-            {
-                Text = "Detectando teclado AULA/SONiX HE...",
-                Font = new Font("Segoe UI", 9f),
+                Text = "Conectando ao teclado...",
+                Font = new Font("Segoe UI", 8.5f),
                 ForeColor = TextMuted,
-                Location = new Point(2, 32),
-                Size = new Size(520, 20)
+                Location = new Point(S(22), S(16)),
+                Size = new Size(S(356), S(20)),
+                TextAlign = ContentAlignment.MiddleCenter
             };
-            _lblBadge = new Label
+            Controls.Add(_lblDevice);
+
+            // 2. Botao principal grande de SOCD (1 clique liga/desliga)
+            _btnSocdToggle = new RoundedButton
             {
-                Text = "SOCD LIGADO",
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Text = "SOCD: LIGADO",
+                Location = new Point(S(22), S(42)),
+                Size = new Size(S(356), S(56)),
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                FillColor = ColorRed,
                 ForeColor = Color.White,
-                BackColor = AccentRed,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(552, 12),
-                Size = new Size(158, 32),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                CornerRadius = S(12),
+                Cursor = Cursors.Hand
             };
-            header.Controls.Add(lblTitle);
-            header.Controls.Add(_lblDeviceSubtitle);
-            header.Controls.Add(_lblBadge);
-            Controls.Add(header);
+            _btnSocdToggle.Click += (s, e) => ApplySocdAsync(!_socdCurrentlyOn, "manual");
+            Controls.Add(_btnSocdToggle);
 
-            // ---- Card 1: Controle Manual & Perfis ----
-            var cardControl = CreateCard(16, 76, 712, 118);
-            cardControl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-
-            var lblCard1 = new Label
+            _lblStatusHint = new Label
             {
-                Text = "CONTROLE MANUAL DE SOCD E PERFIS",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                ForeColor = TextMuted,
-                Location = new Point(14, 10),
-                AutoSize = true
-            };
-            _lblProfileStatus = new Label
-            {
-                Text = "Modo: automatico",
-                Font = new Font("Segoe UI", 8.5f),
-                ForeColor = Color.FromArgb(147, 197, 253),
-                Location = new Point(320, 10),
-                Size = new Size(378, 18),
-                TextAlign = ContentAlignment.MiddleRight,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
-            };
-
-            _btnSocdOn = CreateStyledButton("ATIVAR SOCD  (Normal)", 14, 36, 210, 38, AccentRed);
-            _btnSocdOn.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnSocdOn.Click += (s, e) => ApplySocdAsync(true, "manual");
-
-            _btnSocdOff = CreateStyledButton("DESATIVAR SOCD  (CS2)", 234, 36, 210, 38, AccentGreen);
-            _btnSocdOff.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnSocdOff.Click += (s, e) => ApplySocdAsync(false, "manual");
-
-            _btnRefreshDevice = CreateStyledButton("Verificar teclado", 566, 36, 132, 38, BgInput, true);
-            _btnRefreshDevice.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnRefreshDevice.Click += (s, e) => RefreshDeviceInfoAsync(silent: false);
-
-            var lblSnapHint = new Label
-            {
-                Text = "Snapshots completos (opcional, inclui cores LED):",
+                Text = "Clique para alternar manualmente",
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = TextMuted,
-                Location = new Point(14, 86),
+                Location = new Point(S(22), S(104)),
+                Size = new Size(S(356), S(18)),
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            Controls.Add(_lblStatusHint);
+
+            // Divisor sutil
+            var div = new Panel
+            {
+                Location = new Point(S(22), S(132)),
+                Size = new Size(S(356), 1),
+                BackColor = BorderSubtle
+            };
+            Controls.Add(div);
+
+            // 3. Secao de Processos
+            var lblProcTitle = new Label
+            {
+                Text = "Processos monitorados",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                Location = new Point(S(22), S(146)),
                 AutoSize = true
             };
-            _btnSaveNormal = CreateStyledButton("Salvar atual como Normal (SOCD ON)", 296, 80, 198, 28, BgInput, true);
-            _btnSaveNormal.Font = new Font("Segoe UI", 8.5f);
-            _btnSaveNormal.Click += (s, e) => CaptureProfileAsync("normal");
-
-            _btnSaveCs2 = CreateStyledButton("Salvar atual como CS2 (SOCD OFF)", 502, 80, 196, 28, BgInput, true);
-            _btnSaveCs2.Font = new Font("Segoe UI", 8.5f);
-            _btnSaveCs2.Click += (s, e) => CaptureProfileAsync("cs2");
-
-            cardControl.Controls.AddRange(new Control[] { lblCard1, _lblProfileStatus, _btnSocdOn, _btnSocdOff, _btnRefreshDevice, lblSnapHint, _btnSaveNormal, _btnSaveCs2 });
-            Controls.Add(cardControl);
-
-            // ---- Card 2: Regras por Processo ----
-            var cardRules = CreateCard(16, 204, 712, 272);
-            cardRules.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-
-            var lblCard2 = new Label
+            var lblProcTip = new Label
             {
-                Text = "REGRAS POR PROCESSO (AUTOMACAO)",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Text = "Clique na tag para alternar Desativar / Ativar",
+                Font = new Font("Segoe UI", 8f),
                 ForeColor = TextMuted,
-                Location = new Point(14, 10),
+                Location = new Point(S(22), S(167)),
                 AutoSize = true
             };
+            Controls.Add(lblProcTitle);
+            Controls.Add(lblProcTip);
 
-            _chkAutoMonitor = new CheckBox
+            _rulesPanel = new FlowLayoutPanel
             {
-                Text = "Monitoramento automatico ativo",
-                Location = new Point(14, 32),
-                AutoSize = true,
-                ForeColor = TextPrimary
+                Location = new Point(S(22), S(192)),
+                Size = new Size(S(356), S(172)),
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                BackColor = BgWindow,
+                Padding = new Padding(0)
             };
-            _chkAutoMonitor.CheckedChanged += (s, e) =>
-            {
-                if (_updatingUi) return;
-                _config.AutoMonitorEnabled = _chkAutoMonitor.Checked;
-                if (_trayToggleMonitor != null) _trayToggleMonitor.Checked = _config.AutoMonitorEnabled;
-                SaveConfig();
-                Log("Monitoramento automatico: " + (_config.AutoMonitorEnabled ? "ATIVADO" : "PAUSADO"));
-            };
+            Controls.Add(_rulesPanel);
 
-            var lblIdle = new Label
+            // Campo para adicionar processo
+            var inputBox = new Panel
             {
-                Text = "Quando nenhum processo estiver aberto:",
-                Location = new Point(282, 34),
-                AutoSize = true,
-                ForeColor = TextMuted
+                Location = new Point(S(22), S(374)),
+                Size = new Size(S(192), S(34)),
+                BackColor = BgSurface
             };
-
-            _cmbIdleDefault = new ComboBox
+            inputBox.Paint += (s, e) =>
             {
-                Location = new Point(518, 30),
-                Size = new Size(180, 26),
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = BgInput,
+                using (var pen = new Pen(BorderSubtle, 1f))
+                    e.Graphics.DrawRectangle(pen, 0, 0, inputBox.Width - 1, inputBox.Height - 1);
+            };
+            _txtProcess = new TextBox
+            {
+                Location = new Point(S(8), S(7)),
+                Size = new Size(S(176), S(20)),
+                BackColor = BgSurface,
                 ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                BorderStyle = BorderStyle.None,
+                Font = new Font("Segoe UI", 9.5f)
             };
-            _cmbIdleDefault.Items.Add("Ativar SOCD (Normal)");
-            _cmbIdleDefault.Items.Add("Desativar SOCD (CS2)");
-            _cmbIdleDefault.Items.Add("Manter estado atual");
-            _cmbIdleDefault.SelectedIndexChanged += (s, e) =>
-            {
-                if (_updatingUi) return;
-                if (_cmbIdleDefault.SelectedIndex == 0) _config.DefaultWhenIdle = AppConfig.ACTION_ENABLE_SOCD;
-                else if (_cmbIdleDefault.SelectedIndex == 1) _config.DefaultWhenIdle = AppConfig.ACTION_DISABLE_SOCD;
-                else _config.DefaultWhenIdle = AppConfig.ACTION_KEEP_CURRENT;
-                SaveConfig();
-                Log("Padrao sem jogos abertos alterado para: " + _cmbIdleDefault.Text);
-            };
-
-            _lvRules = new ListView
-            {
-                Location = new Point(14, 64),
-                Size = new Size(684, 152),
-                View = View.Details,
-                CheckBoxes = true,
-                FullRowSelect = true,
-                MultiSelect = false,
-                HideSelection = false,
-                BackColor = Color.FromArgb(20, 24, 33),
-                ForeColor = TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-            };
-            _lvRules.Columns.Add("Ativo / Processo", 300);
-            _lvRules.Columns.Add("Acao quando aberto", 210);
-            _lvRules.Columns.Add("Status agora", 148);
-            _lvRules.ItemChecked += OnRuleItemChecked;
-            _lvRules.DoubleClick += (s, e) => ToggleSelectedRuleAction();
-            _lvRules.SelectedIndexChanged += (s, e) =>
-            {
-                bool hasSel = _lvRules.SelectedItems.Count > 0;
-                _btnToggleAction.Enabled = hasSel;
-                _btnRemoveRule.Enabled = hasSel;
-            };
-
-            // Add / Edit Row
-            _txtNewProcess = new TextBox
-            {
-                Location = new Point(14, 228),
-                Size = new Size(194, 26),
-                BackColor = BgInput,
-                ForeColor = TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
-            };
-            _txtNewProcess.KeyDown += (s, e) =>
+            _txtProcess.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Enter)
                 {
                     e.SuppressKeyPress = true;
-                    AddProcessRuleFromInputs();
+                    AddProcess(_txtProcess.Text);
                 }
             };
+            inputBox.Controls.Add(_txtProcess);
+            Controls.Add(inputBox);
 
-            var btnPick = CreateStyledButton("Escolher aberto...", 214, 227, 118, 28, BgInput, true);
-            btnPick.Font = new Font("Segoe UI", 8.5f);
-            btnPick.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnPick.Click += (s, e) =>
+            _btnAdd = new RoundedButton
+            {
+                Text = "+",
+                Location = new Point(S(222), S(374)),
+                Size = new Size(S(44), S(34)),
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                FillColor = ColorBlue,
+                ForeColor = Color.White,
+                CornerRadius = S(8),
+                Cursor = Cursors.Hand
+            };
+            _btnAdd.Click += (s, e) => AddProcess(_txtProcess.Text);
+            Controls.Add(_btnAdd);
+
+            _btnPick = new RoundedButton
+            {
+                Text = "Escolher...",
+                Location = new Point(S(274), S(374)),
+                Size = new Size(S(104), S(34)),
+                Font = new Font("Segoe UI", 9f),
+                FillColor = BgSurface,
+                ForeColor = TextPrimary,
+                CornerRadius = S(8),
+                Cursor = Cursors.Hand
+            };
+            _btnPick.Click += (s, e) =>
             {
                 using (var picker = new ProcessPickerForm())
                 {
                     if (picker.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(picker.SelectedProcessName))
-                        _txtNewProcess.Text = picker.SelectedProcessName;
+                        AddProcess(picker.SelectedProcessName);
                 }
             };
+            Controls.Add(_btnPick);
 
-            _cmbNewAction = new ComboBox
+            // 4. Rodape minimalista
+            var div2 = new Panel
             {
-                Location = new Point(338, 228),
-                Size = new Size(134, 26),
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                BackColor = BgInput,
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+                Location = new Point(S(22), S(422)),
+                Size = new Size(S(356), 1),
+                BackColor = BorderSubtle
             };
-            _cmbNewAction.Items.Add("Desativar SOCD");
-            _cmbNewAction.Items.Add("Ativar SOCD");
-            _cmbNewAction.SelectedIndex = 0;
-
-            var btnAdd = CreateStyledButton("Adicionar", 478, 227, 74, 28, AccentBlue);
-            btnAdd.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            btnAdd.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnAdd.Click += (s, e) => AddProcessRuleFromInputs();
-
-            _btnToggleAction = CreateStyledButton("Alternar", 558, 227, 68, 28, BgInput, true);
-            _btnToggleAction.Font = new Font("Segoe UI", 8.5f);
-            _btnToggleAction.Enabled = false;
-            _btnToggleAction.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            _btnToggleAction.Click += (s, e) => ToggleSelectedRuleAction();
-
-            _btnRemoveRule = CreateStyledButton("Remover", 630, 227, 68, 28, Color.FromArgb(127, 29, 29));
-            _btnRemoveRule.Font = new Font("Segoe UI", 8.5f);
-            _btnRemoveRule.Enabled = false;
-            _btnRemoveRule.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            _btnRemoveRule.Click += (s, e) => RemoveSelectedRule();
-
-            cardRules.Controls.AddRange(new Control[]
-            {
-                lblCard2, _chkAutoMonitor, lblIdle, _cmbIdleDefault, _lvRules,
-                _txtNewProcess, btnPick, _cmbNewAction, btnAdd, _btnToggleAction, _btnRemoveRule
-            });
-            Controls.Add(cardRules);
-
-            // ---- Card 3: Preferencias & Log ----
-            var cardBottom = CreateCard(16, 486, 712, 144);
-            cardBottom.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(div2);
 
             _chkStartup = new CheckBox
             {
-                Text = "Iniciar com o Windows (na bandeja)",
-                Location = new Point(14, 10),
+                Text = "Iniciar com o Windows",
+                Location = new Point(S(22), S(434)),
                 AutoSize = true,
-                ForeColor = TextPrimary
+                ForeColor = TextMuted,
+                Font = new Font("Segoe UI", 9f)
             };
             _chkStartup.CheckedChanged += (s, e) =>
             {
                 if (_updatingUi) return;
                 SetStartupEnabled(_chkStartup.Checked);
             };
+            Controls.Add(_chkStartup);
 
-            _chkMinToTray = new CheckBox
+            _btnMore = new Button
             {
-                Text = "Minimizar para bandeja ao fechar",
-                Location = new Point(268, 10),
-                AutoSize = true,
-                ForeColor = TextPrimary
-            };
-            _chkMinToTray.CheckedChanged += (s, e) =>
-            {
-                if (_updatingUi) return;
-                _config.MinimizeToTrayOnClose = _chkMinToTray.Checked;
-                SaveConfig();
-            };
-
-            _chkNotifications = new CheckBox
-            {
-                Text = "Notificacoes",
-                Location = new Point(504, 10),
-                AutoSize = true,
-                ForeColor = TextPrimary
-            };
-            _chkNotifications.CheckedChanged += (s, e) =>
-            {
-                if (_updatingUi) return;
-                _config.ShowNotifications = _chkNotifications.Checked;
-                SaveConfig();
-            };
-
-            var btnOpenDir = CreateStyledButton("Pasta", 626, 7, 72, 24, BgInput, true);
-            btnOpenDir.Font = new Font("Segoe UI", 8f);
-            btnOpenDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnOpenDir.Click += (s, e) => Process.Start("explorer.exe", _baseDir);
-
-            _txtLog = new TextBox
-            {
-                Location = new Point(14, 38),
-                Size = new Size(684, 94),
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(14, 17, 23),
-                ForeColor = Color.FromArgb(180, 192, 212),
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Consolas", 8.5f),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-            };
-
-            cardBottom.Controls.AddRange(new Control[] { _chkStartup, _chkMinToTray, _chkNotifications, btnOpenDir, _txtLog });
-            Controls.Add(cardBottom);
-        }
-
-        private Panel CreateCard(int x, int y, int w, int h)
-        {
-            var p = new Panel
-            {
-                Location = new Point(x, y),
-                Size = new Size(w, h),
-                BackColor = BgCard
-            };
-            p.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(BorderCard, 1f))
-                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-            };
-            return p;
-        }
-
-        private Button CreateStyledButton(string text, int x, int y, int w, int h, Color bg, bool border = false)
-        {
-            var b = new Button
-            {
-                Text = text,
-                Location = new Point(x, y),
-                Size = new Size(w, h),
+                Text = "Opções ▾",
+                Location = new Point(S(294), S(430)),
+                Size = new Size(S(84), S(28)),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = bg,
-                ForeColor = Color.White,
+                BackColor = BgWindow,
+                ForeColor = TextMuted,
+                Font = new Font("Segoe UI", 8.5f),
                 Cursor = Cursors.Hand
             };
-            b.FlatAppearance.BorderSize = border ? 1 : 0;
-            if (border) b.FlatAppearance.BorderColor = Color.FromArgb(64, 74, 98);
-            return b;
+            _btnMore.FlatAppearance.BorderColor = BorderSubtle;
+            _btnMore.FlatAppearance.MouseOverBackColor = BgSurface;
+            _btnMore.Click += (s, e) => _moreMenu.Show(_btnMore, new Point(0, _btnMore.Height));
+            Controls.Add(_btnMore);
         }
 
-        private void LoadConfigIntoUi()
+        private void BuildMoreMenu()
         {
-            _updatingUi = true;
-            try
-            {
-                _chkAutoMonitor.Checked = _config.AutoMonitorEnabled;
-                if (_config.DefaultWhenIdle == AppConfig.ACTION_DISABLE_SOCD) _cmbIdleDefault.SelectedIndex = 1;
-                else if (_config.DefaultWhenIdle == AppConfig.ACTION_KEEP_CURRENT) _cmbIdleDefault.SelectedIndex = 2;
-                else _cmbIdleDefault.SelectedIndex = 0;
+            _moreMenu = new ContextMenuStrip();
 
-                _chkStartup.Checked = IsStartupEnabled();
-                _chkMinToTray.Checked = _config.MinimizeToTrayOnClose;
-                _chkNotifications.Checked = _config.ShowNotifications;
-
-                RebuildRulesListView();
-            }
-            finally
+            _menuAutoMonitor = new ToolStripMenuItem("Monitoramento automático")
             {
-                _updatingUi = false;
-            }
+                CheckOnClick = true,
+                Checked = _config.AutoMonitorEnabled
+            };
+            _menuAutoMonitor.Click += (s, e) =>
+            {
+                _config.AutoMonitorEnabled = _menuAutoMonitor.Checked;
+                SaveConfig();
+                _lblStatusHint.Text = _config.AutoMonitorEnabled ? "Monitoramento automático ativo" : "Monitoramento automático pausado";
+            };
+            _moreMenu.Items.Add(_menuAutoMonitor);
+
+            var idleMenu = new ToolStripMenuItem("Sem jogos abertos");
+            var idleOn = new ToolStripMenuItem("Ativar SOCD", null, (s, e) => { _config.DefaultWhenIdle = AppConfig.ACTION_ENABLE_SOCD; SaveConfig(); });
+            var idleOff = new ToolStripMenuItem("Desativar SOCD", null, (s, e) => { _config.DefaultWhenIdle = AppConfig.ACTION_DISABLE_SOCD; SaveConfig(); });
+            var idleKeep = new ToolStripMenuItem("Manter como está", null, (s, e) => { _config.DefaultWhenIdle = AppConfig.ACTION_KEEP_CURRENT; SaveConfig(); });
+            idleMenu.DropDownOpening += (s, e) =>
+            {
+                idleOn.Checked = _config.DefaultWhenIdle == AppConfig.ACTION_ENABLE_SOCD;
+                idleOff.Checked = _config.DefaultWhenIdle == AppConfig.ACTION_DISABLE_SOCD;
+                idleKeep.Checked = _config.DefaultWhenIdle == AppConfig.ACTION_KEEP_CURRENT;
+            };
+            idleMenu.DropDownItems.AddRange(new ToolStripItem[] { idleOn, idleOff, idleKeep });
+            _moreMenu.Items.Add(idleMenu);
+
+            _moreMenu.Items.Add(new ToolStripSeparator());
+            _moreMenu.Items.Add("Salvar perfil atual como SOCD ON", null, (s, e) => CaptureProfileAsync("normal"));
+            _moreMenu.Items.Add("Salvar perfil atual como SOCD OFF", null, (s, e) => CaptureProfileAsync("cs2"));
+            _moreMenu.Items.Add("Atualizar status do teclado", null, (s, e) => RefreshDeviceAsync());
+            _moreMenu.Items.Add(new ToolStripSeparator());
+            _moreMenu.Items.Add("Abrir pasta de configuração", null, (s, e) => Process.Start("explorer.exe", _baseDir));
+            _moreMenu.Items.Add("Sair completamente", null, (s, e) => ExitApplication());
         }
 
-        private void RebuildRulesListView()
+        private void RenderRuleRows()
         {
-            _updatingUi = true;
-            try
+            _rulesPanel.SuspendLayout();
+            _rulesPanel.Controls.Clear();
+
+            int rowWidth = _config.ProcessRules.Count > 4 ? S(334) : S(352);
+            if (_config.ProcessRules.Count == 0)
             {
-                _lvRules.BeginUpdate();
-                _lvRules.Items.Clear();
+                var empty = new Label
+                {
+                    Text = "Nenhum processo adicionado.\nDigite abaixo (ex.: cs2) ou clique em Escolher...",
+                    ForeColor = TextMuted,
+                    Size = new Size(S(340), S(48)),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Margin = new Padding(S(4), S(24), 0, 0)
+                };
+                _rulesPanel.Controls.Add(empty);
+            }
+            else
+            {
                 foreach (var rule in _config.ProcessRules)
                 {
-                    var item = new ListViewItem(rule.ProcessName + ".exe")
-                    {
-                        Checked = rule.Enabled,
-                        Tag = rule
-                    };
-                    bool isDisable = rule.Action == AppConfig.ACTION_DISABLE_SOCD;
-                    item.SubItems.Add(isDisable ? "Desativar SOCD" : "Ativar SOCD");
-                    item.SubItems.Add("Parado");
-                    item.ForeColor = rule.Enabled ? (isDisable ? Color.FromArgb(134, 239, 172) : Color.FromArgb(252, 165, 165)) : TextMuted;
-                    _lvRules.Items.Add(item);
+                    _rulesPanel.Controls.Add(CreateRuleRow(rule, rowWidth));
                 }
-                _lvRules.EndUpdate();
-                _btnToggleAction.Enabled = false;
-                _btnRemoveRule.Enabled = false;
             }
-            finally
-            {
-                _updatingUi = false;
-            }
+            _rulesPanel.ResumeLayout();
         }
 
-        private void RefreshRulesRunningStatus(HashSet<string> runningSet)
+        private Control CreateRuleRow(ProcessRule rule, int width)
         {
-            if (runningSet == null) return;
-            foreach (ListViewItem item in _lvRules.Items)
-            {
-                var rule = item.Tag as ProcessRule;
-                if (rule == null) continue;
-                bool running = runningSet.Contains(rule.ProcessName);
-                string statusText = running ? "Rodando agora" : "Parado";
-                if (item.SubItems[2].Text != statusText)
-                    item.SubItems[2].Text = statusText;
-            }
-        }
-
-        private void OnRuleItemChecked(object sender, ItemCheckedEventArgs e)
-        {
-            if (_updatingUi) return;
-            var rule = e.Item.Tag as ProcessRule;
-            if (rule == null) return;
-            rule.Enabled = e.Item.Checked;
+            bool running = _lastRunning.Contains(rule.ProcessName);
             bool isDisable = rule.Action == AppConfig.ACTION_DISABLE_SOCD;
-            e.Item.ForeColor = rule.Enabled ? (isDisable ? Color.FromArgb(134, 239, 172) : Color.FromArgb(252, 165, 165)) : TextMuted;
-            SaveConfig();
-            Log(string.Format("Regra '{0}.exe' {1}.", rule.ProcessName, rule.Enabled ? "ativada" : "desativada"));
+
+            var row = new Panel
+            {
+                Size = new Size(width, S(38)),
+                BackColor = BgSurface,
+                Margin = new Padding(0, 0, 0, S(6))
+            };
+
+            var lblName = new Label
+            {
+                Text = (running ? "● " : "") + rule.ProcessName + ".exe",
+                Location = new Point(S(12), 0),
+                Size = new Size(width - S(162), S(38)),
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = running ? ColorGreen : TextPrimary,
+                Font = new Font("Segoe UI", 9.5f, running ? FontStyle.Bold : FontStyle.Regular)
+            };
+
+            var btnAction = new RoundedButton
+            {
+                Text = isDisable ? "Desativar SOCD" : "Ativar SOCD",
+                Location = new Point(width - S(146), S(6)),
+                Size = new Size(S(110), S(26)),
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                FillColor = isDisable ? Color.FromArgb(22, 101, 52) : Color.FromArgb(127, 29, 29),
+                ForeColor = Color.White,
+                CornerRadius = S(6),
+                Cursor = Cursors.Hand
+            };
+            btnAction.Click += (s, e) =>
+            {
+                rule.Action = rule.Action == AppConfig.ACTION_DISABLE_SOCD ? AppConfig.ACTION_ENABLE_SOCD : AppConfig.ACTION_DISABLE_SOCD;
+                rule.Enabled = true;
+                SaveConfig();
+                RenderRuleRows();
+            };
+
+            var btnDel = new Button
+            {
+                Text = "×",
+                Location = new Point(width - S(30), S(5)),
+                Size = new Size(S(24), S(28)),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = BgSurface,
+                ForeColor = TextMuted,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnDel.FlatAppearance.BorderSize = 0;
+            btnDel.FlatAppearance.MouseOverBackColor = BgSurfaceHover;
+            btnDel.Click += (s, e) =>
+            {
+                _config.ProcessRules.Remove(rule);
+                SaveConfig();
+                RenderRuleRows();
+            };
+
+            row.Controls.Add(lblName);
+            row.Controls.Add(btnAction);
+            row.Controls.Add(btnDel);
+            return row;
         }
 
-        private void AddProcessRuleFromInputs()
+        private void AddProcess(string rawName)
         {
-            string norm = ProcessRule.NormalizeProcessName(_txtNewProcess.Text);
-            if (string.IsNullOrEmpty(norm))
-            {
-                MessageBox.Show(this, "Digite o nome do processo (ex.: cs2) ou clique em 'Escolher aberto...'.", "Processo vazio", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+            string norm = ProcessRule.NormalizeProcessName(rawName);
+            if (string.IsNullOrEmpty(norm)) return;
 
-            string action = _cmbNewAction.SelectedIndex == 1 ? AppConfig.ACTION_ENABLE_SOCD : AppConfig.ACTION_DISABLE_SOCD;
             foreach (var r in _config.ProcessRules)
             {
                 if (string.Equals(r.ProcessName, norm, StringComparison.OrdinalIgnoreCase))
                 {
-                    r.Action = action;
                     r.Enabled = true;
                     SaveConfig();
-                    RebuildRulesListView();
-                    _txtNewProcess.Clear();
-                    Log(string.Format("Regra '{0}.exe' atualizada para {1}.", norm, action == AppConfig.ACTION_DISABLE_SOCD ? "Desativar SOCD" : "Ativar SOCD"));
+                    _txtProcess.Clear();
+                    RenderRuleRows();
                     return;
                 }
             }
@@ -619,41 +542,22 @@ namespace AulaSocdSwitcher
             _config.ProcessRules.Add(new ProcessRule
             {
                 ProcessName = norm,
-                Action = action,
+                Action = AppConfig.ACTION_DISABLE_SOCD,
                 Enabled = true
             });
             SaveConfig();
-            RebuildRulesListView();
-            _txtNewProcess.Clear();
-            Log(string.Format("Regra adicionada: '{0}.exe' -> {1}.", norm, action == AppConfig.ACTION_DISABLE_SOCD ? "Desativar SOCD" : "Ativar SOCD"));
-        }
-
-        private void ToggleSelectedRuleAction()
-        {
-            if (_lvRules.SelectedItems.Count == 0) return;
-            var rule = _lvRules.SelectedItems[0].Tag as ProcessRule;
-            if (rule == null) return;
-            rule.Action = rule.Action == AppConfig.ACTION_DISABLE_SOCD ? AppConfig.ACTION_ENABLE_SOCD : AppConfig.ACTION_DISABLE_SOCD;
-            SaveConfig();
-            RebuildRulesListView();
-            Log(string.Format("Acao de '{0}.exe' alterada para {1}.", rule.ProcessName, rule.Action == AppConfig.ACTION_DISABLE_SOCD ? "Desativar SOCD" : "Ativar SOCD"));
-        }
-
-        private void RemoveSelectedRule()
-        {
-            if (_lvRules.SelectedItems.Count == 0) return;
-            var rule = _lvRules.SelectedItems[0].Tag as ProcessRule;
-            if (rule == null) return;
-            _config.ProcessRules.Remove(rule);
-            SaveConfig();
-            RebuildRulesListView();
-            Log(string.Format("Regra removida: '{0}.exe'.", rule.ProcessName));
+            _txtProcess.Clear();
+            RenderRuleRows();
         }
 
         private void OnPollTick(object sender, EventArgs e)
         {
             var eval = ProcessMonitor.Evaluate(_config);
-            RefreshRulesRunningStatus(eval.RunningRuleProcesses);
+            if (!SetsEqual(_lastRunning, eval.RunningRuleProcesses))
+            {
+                _lastRunning = eval.RunningRuleProcesses;
+                if (Visible) RenderRuleRows();
+            }
 
             if (!_config.AutoMonitorEnabled || _busy) return;
             if (eval.DesiredAction == AppConfig.ACTION_KEEP_CURRENT) return;
@@ -661,36 +565,46 @@ namespace AulaSocdSwitcher
             if ((DateTime.Now - _lastErrorAt).TotalSeconds < 4) return;
 
             bool enableSocd = eval.DesiredAction == AppConfig.ACTION_ENABLE_SOCD;
-            string reason = string.IsNullOrEmpty(eval.MatchedProcess) ? "auto (idle)" : ("auto: " + eval.MatchedProcess);
+            string reason = string.IsNullOrEmpty(eval.MatchedProcess) ? "automático" : eval.MatchedProcess;
             ApplySocdAsync(enableSocd, reason);
+        }
+
+        private static bool SetsEqual(HashSet<string> a, HashSet<string> b)
+        {
+            if (a == null && b == null) return true;
+            if (a == null || b == null || a.Count != b.Count) return false;
+            return a.SetEquals(b);
         }
 
         private void ApplySocdAsync(bool enableSocd, string reason)
         {
             if (_busy) return;
             _busy = true;
-            SetActionButtonsEnabled(false);
-            UpdateStatusIndicator("APLICANDO...", AccentAmber, _iconWarn);
+            _btnSocdToggle.Enabled = false;
+            UpdateToggleVisual("APLICANDO...", "Comunicando com o teclado...", ColorAmber, _iconWarn);
 
             Task.Run(() =>
             {
                 try
                 {
                     var res = ProfileManager.ApplyMode(_config, _baseDir, enableSocd);
+                    _socdCurrentlyOn = enableSocd;
                     _appliedAction = enableSocd ? AppConfig.ACTION_ENABLE_SOCD : AppConfig.ACTION_DISABLE_SOCD;
                     _lastErrorAt = DateTime.MinValue;
-
-                    string modeLabel = enableSocd ? "SOCD LIGADO" : "SOCD DESLIGADO";
-                    Log(string.Format("OK ({0}) via {1}: {2} [{3}]", reason, res.Connection, modeLabel, res.AppliedBlocks));
+                    Log(string.Format("OK ({0}) via {1}: SOCD={2} [{3}]", reason, res.Connection, enableSocd ? "ON" : "OFF", res.AppliedBlocks));
 
                     BeginUi(() =>
                     {
-                        UpdateStatusIndicator(modeLabel, enableSocd ? AccentRed : AccentGreen, enableSocd ? _iconSocdOn : _iconSocdOff);
+                        if (enableSocd)
+                            UpdateToggleVisual("SOCD: LIGADO", reason == "manual" ? "Alterado manualmente" : ("Ativado (" + reason + ")"), ColorRed, _iconSocdOn);
+                        else
+                            UpdateToggleVisual("SOCD: DESLIGADO", reason == "manual" ? "Alterado manualmente" : ("Desativado por " + reason), ColorGreen, _iconSocdOff);
+
                         if (_config.ShowNotifications)
                         {
-                            _notify.BalloonTipTitle = "AULA HE Switcher";
-                            _notify.BalloonTipText = string.Format("{0} ({1})", modeLabel, reason);
-                            _notify.ShowBalloonTip(2500);
+                            _notify.BalloonTipTitle = "AULA SOCD";
+                            _notify.BalloonTipText = enableSocd ? "SOCD LIGADO" : ("SOCD DESLIGADO (" + reason + ")");
+                            _notify.ShowBalloonTip(2000);
                         }
                     });
                 }
@@ -700,15 +614,13 @@ namespace AulaSocdSwitcher
                     Log("ERRO (" + reason + "): " + ex.Message);
                     BeginUi(() =>
                     {
-                        UpdateStatusIndicator("AGUARDANDO TECLADO", AccentAmber, _iconWarn);
-                        if (reason == "manual")
-                            MessageBox.Show(this, "Nao foi possivel comunicar com o teclado:\n\n" + ex.Message, "Erro HID", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        UpdateToggleVisual("TECLADO OFFLINE", "Toque uma tecla para acordar o 2.4GHz", ColorAmber, _iconWarn);
                     });
                 }
                 finally
                 {
                     _busy = false;
-                    BeginUi(() => SetActionButtonsEnabled(true));
+                    BeginUi(() => _btnSocdToggle.Enabled = true);
                 }
             });
         }
@@ -717,38 +629,34 @@ namespace AulaSocdSwitcher
         {
             if (_busy) return;
             _busy = true;
-            SetActionButtonsEnabled(false);
-            Log("Capturando perfil '" + name + "' do teclado...");
+            _btnSocdToggle.Enabled = false;
+            UpdateToggleVisual("SALVANDO...", "Lendo perfil atual do teclado...", ColorAmber, _iconWarn);
 
             Task.Run(() =>
             {
                 try
                 {
                     var snap = ProfileManager.CaptureProfile(_config, _baseDir, name, includeCustomLed: true, includeRt: false);
-                    Log(string.Format("Perfil '{0}' salvo ({1}): SOCD={2}, LED Mode={3}, RGB={4}", name, snap.Connection, snap.Summary.SocdEnabled ? "ON" : "OFF", snap.Summary.LedMode, snap.Summary.Rgb));
+                    Log(string.Format("Perfil '{0}' salvo: SOCD={1}, RGB={2}", name, snap.Summary.SocdEnabled, snap.Summary.Rgb));
                     BeginUi(() =>
                     {
-                        UpdateProfileStatusLabel();
-                        MessageBox.Show(this,
-                            string.Format("Perfil '{0}' salvo com sucesso!\n\nSOCD: {1}\nLED Mode: {2} ({3})",
-                                name, snap.Summary.SocdEnabled ? "LIGADO" : "DESLIGADO", snap.Summary.LedMode, snap.Summary.Rgb),
-                            "Perfil capturado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        UpdateToggleVisual(_socdCurrentlyOn ? "SOCD: LIGADO" : "SOCD: DESLIGADO", "Perfil '" + name + "' salvo com sucesso!", _socdCurrentlyOn ? ColorRed : ColorGreen, _socdCurrentlyOn ? _iconSocdOn : _iconSocdOff);
                     });
                 }
                 catch (Exception ex)
                 {
-                    Log("ERRO ao salvar perfil '" + name + "': " + ex.Message);
-                    BeginUi(() => MessageBox.Show(this, "Erro ao capturar perfil:\n\n" + ex.Message, "Erro HID", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+                    Log("ERRO ao salvar perfil: " + ex.Message);
+                    BeginUi(() => MessageBox.Show(this, ex.Message, "Erro ao salvar perfil", MessageBoxButtons.OK, MessageBoxIcon.Warning));
                 }
                 finally
                 {
                     _busy = false;
-                    BeginUi(() => SetActionButtonsEnabled(true));
+                    BeginUi(() => _btnSocdToggle.Enabled = true);
                 }
             });
         }
 
-        private void RefreshDeviceInfoAsync(bool silent)
+        private void RefreshDeviceAsync()
         {
             Task.Run(() =>
             {
@@ -756,53 +664,35 @@ namespace AulaSocdSwitcher
                 {
                     var dev = HidProtocol.FindPrimaryDevice(_config);
                     var info = HidProtocol.GetDeviceInfo(dev, _config.ChunkDelayMs);
-                    string subtitle = string.Format("{0}  •  FW {1}  •  Bateria {2}%{3}",
-                        info.ConnectionLabel, info.FirmwareVersion, info.BatteryPercent, info.Charging ? " (carregando)" : "");
-                    BeginUi(() => _lblDeviceSubtitle.Text = subtitle);
-                    if (!silent) Log("Teclado detectado: " + subtitle);
+                    string name = string.IsNullOrEmpty(info.Product) ? "AULA HE" : info.Product;
+                    string text = string.Format("● {0}  •  FW {1}  •  {2}%", name, info.FirmwareVersion, info.BatteryPercent);
+                    BeginUi(() =>
+                    {
+                        _lblDevice.Text = text;
+                        _lblDevice.ForeColor = Color.FromArgb(134, 239, 172);
+                    });
                 }
-                catch (Exception ex)
+                catch
                 {
-                    BeginUi(() => _lblDeviceSubtitle.Text = "Teclado desconectado ou em sleep (" + ex.Message + ")");
-                    if (!silent) Log("Verificacao do teclado: " + ex.Message);
+                    BeginUi(() =>
+                    {
+                        _lblDevice.Text = "○ Teclado não detectado (ou em sleep 2.4GHz)";
+                        _lblDevice.ForeColor = TextMuted;
+                    });
                 }
             });
         }
 
-        private void UpdateProfileStatusLabel()
+        private void UpdateToggleVisual(string mainText, string hint, Color color, Icon icon)
         {
-            bool hasNorm = File.Exists(ProfileManager.GetProfilePath(_baseDir, "normal"));
-            bool hasCs2 = File.Exists(ProfileManager.GetProfilePath(_baseDir, "cs2"));
-            if (hasNorm && hasCs2)
-            {
-                _lblProfileStatus.Text = "Perfis completos ativos (normal.json + cs2.json)";
-                _lblProfileStatus.ForeColor = AccentGreen;
-            }
-            else
-            {
-                _lblProfileStatus.Text = string.Format("Modo SOCD automatico (Normal: {0} | CS2: {1})", hasNorm ? "OK" : "nao salvo", hasCs2 ? "OK" : "nao salvo");
-                _lblProfileStatus.ForeColor = Color.FromArgb(147, 197, 253);
-            }
-        }
-
-        private void UpdateStatusIndicator(string text, Color badgeColor, Icon trayIcon)
-        {
-            _lblBadge.Text = text;
-            _lblBadge.BackColor = badgeColor;
-            _notify.Icon = trayIcon;
-            Icon = trayIcon;
-            _trayStatus.Text = "Status: " + text;
-            string tip = "AULA HE - " + text;
-            _notify.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
-        }
-
-        private void SetActionButtonsEnabled(bool enabled)
-        {
-            _btnSocdOn.Enabled = enabled;
-            _btnSocdOff.Enabled = enabled;
-            _btnSaveNormal.Enabled = enabled;
-            _btnSaveCs2.Enabled = enabled;
-            _btnRefreshDevice.Enabled = enabled;
+            _btnSocdToggle.Text = mainText;
+            _btnSocdToggle.FillColor = color;
+            _btnSocdToggle.Invalidate();
+            _lblStatusHint.Text = hint;
+            _notify.Icon = icon;
+            Icon = icon;
+            _trayStatus.Text = mainText;
+            _notify.Text = "AULA - " + mainText;
         }
 
         private void SaveConfig()
@@ -812,14 +702,7 @@ namespace AulaSocdSwitcher
 
         private void Log(string msg)
         {
-            string line = string.Format("[{0:HH:mm:ss}] {1}", DateTime.Now, msg);
             try { File.AppendAllText(_logPath, string.Format("{0:yyyy-MM-dd HH:mm:ss} {1}{2}", DateTime.Now, msg, Environment.NewLine)); } catch { }
-            BeginUi(() =>
-            {
-                if (_txtLog == null || _txtLog.IsDisposed) return;
-                if (_txtLog.TextLength > 12000) _txtLog.Clear();
-                _txtLog.AppendText(line + Environment.NewLine);
-            });
         }
 
         private void BeginUi(Action action)
@@ -859,23 +742,18 @@ namespace AulaSocdSwitcher
             Show();
             if (WindowState == FormWindowState.Minimized)
                 WindowState = FormWindowState.Normal;
+            RenderRuleRows();
             Activate();
             BringToFront();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!_allowClose && _config.MinimizeToTrayOnClose && e.CloseReason == CloseReason.UserClosing)
+            if (!_allowClose && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
                 Hide();
                 ShowInTaskbar = false;
-                if (_config.ShowNotifications)
-                {
-                    _notify.BalloonTipTitle = "AULA HE Switcher";
-                    _notify.BalloonTipText = "Continua rodando na bandeja monitorando os processos.";
-                    _notify.ShowBalloonTip(2000);
-                }
                 return;
             }
             base.OnFormClosing(e);
@@ -928,12 +806,8 @@ namespace AulaSocdSwitcher
                     else
                         key.DeleteValue(StartupValueName, false);
                 }
-                Log("Inicializacao com o Windows: " + (enable ? "ATIVADA (--minimized)" : "DESATIVADA"));
             }
-            catch (Exception ex)
-            {
-                Log("Erro ao alterar inicializacao: " + ex.Message);
-            }
+            catch { }
         }
 
         private static Icon CreateCircleIcon(Color fill)
@@ -949,6 +823,53 @@ namespace AulaSocdSwitcher
                 g.DrawEllipse(pen, 1, 1, 13, 13);
                 return Icon.FromHandle(bmp.GetHicon());
             }
+        }
+    }
+
+    public class RoundedButton : Control
+    {
+        public Color FillColor { get; set; }
+        public int CornerRadius { get; set; }
+        private bool _hover;
+
+        public RoundedButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            FillColor = Color.FromArgb(59, 130, 246);
+            ForeColor = Color.White;
+            CornerRadius = 10;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Color c = FillColor;
+            if (!Enabled) c = Color.FromArgb(60, 64, 76);
+            else if (_hover) c = ControlPaint.Light(c, 0.08f);
+
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = CreateRoundPath(rect, CornerRadius))
+            using (var brush = new SolidBrush(c))
+            {
+                e.Graphics.FillPath(brush, path);
+            }
+            TextRenderer.DrawText(e.Graphics, Text, Font, rect, Enabled ? ForeColor : Color.FromArgb(140, 145, 160),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+
+        private static GraphicsPath CreateRoundPath(Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            var p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
         }
     }
 }

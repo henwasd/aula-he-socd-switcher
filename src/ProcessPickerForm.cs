@@ -119,6 +119,12 @@ namespace AulaSocdSwitcher
             PopulateList("");
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            MainForm.ApplyDarkTitleBar(Handle);
+        }
+
         private void LoadProcesses()
         {
             _allItems.Clear();

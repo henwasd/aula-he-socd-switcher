@@ -14,9 +14,13 @@ namespace AulaSocdSwitcher
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         private static int Main(string[] args)
         {
+            try { SetProcessDPIAware(); } catch { }
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string configPath = Path.Combine(baseDir, "config.json");
             var config = AppConfig.LoadOrCreate(configPath);
@@ -63,7 +67,7 @@ namespace AulaSocdSwitcher
                 {
                     case "--help":
                     case "-h":
-                        Console.WriteLine("AULA HE SOCD & Profile Switcher v1.1.0");
+                        Console.WriteLine("AULA HE SOCD & Profile Switcher v1.2.0");
                         Console.WriteLine("Uso sem argumentos: abre a interface grafica e monitora as regras de processos.");
                         Console.WriteLine("Comandos CLI:");
                         Console.WriteLine("  --minimized    Inicia minimizado direto na bandeja do Windows");

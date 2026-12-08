@@ -64,8 +64,7 @@ namespace AulaSocdSwitcher
             {
                 ProcessRules = new List<ProcessRule>
                 {
-                    new ProcessRule { ProcessName = "cs2", Action = ACTION_DISABLE_SOCD, Enabled = true },
-                    new ProcessRule { ProcessName = "VALORANT-Win64-Shipping", Action = ACTION_ENABLE_SOCD, Enabled = false }
+                    new ProcessRule { ProcessName = "cs2", Action = ACTION_DISABLE_SOCD, Enabled = true }
                 },
                 DefaultWhenIdle = ACTION_ENABLE_SOCD,
                 AutoMonitorEnabled = true,

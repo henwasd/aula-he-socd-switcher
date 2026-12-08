@@ -13,30 +13,35 @@ permissions:
 
 jobs:
   build:
-    name: Build AulaSocdSwitcher.exe (Windows)
+    name: Build AulaSocdSwitcher.exe & Setup (Windows)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build standalone .exe
+      - name: Build standalone .exe and Windows Installer
         shell: pwsh
         run: |
           ./build.ps1 -OutDir ./dist
           Get-ChildItem ./dist
 
-      - name: Smoke test CLI
+      - name: Smoke test CLI & Installer
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "./dist/AulaSocdSwitcher.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 0) { throw "Smoke test --help falhou com exit code $($p.ExitCode)" }
+          $p1 = Start-Process -FilePath "./dist/AulaSocdSwitcher.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
+          if ($p1.ExitCode -ne 0) { throw "Smoke test app --help falhou (exit $($p1.ExitCode))" }
+          $p2 = Start-Process -FilePath "./dist/AulaSocdSwitcher-Setup.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
+          if ($p2.ExitCode -ne 0) { throw "Smoke test setup --help falhou (exit $($p2.ExitCode))" }
 
-      - name: Generate SHA256 checksum
+      - name: Generate SHA256 checksums
         shell: pwsh
         run: |
-          $hash = (Get-FileHash -Path "./dist/AulaSocdSwitcher.exe" -Algorithm SHA256).Hash
-          "$hash  AulaSocdSwitcher.exe" | Set-Content -Path "./dist/SHA256SUMS.txt" -Encoding ASCII
+          $lines = @(
+            "$((Get-FileHash -Path './dist/AulaSocdSwitcher-Setup.exe' -Algorithm SHA256).Hash)  AulaSocdSwitcher-Setup.exe",
+            "$((Get-FileHash -Path './dist/AulaSocdSwitcher.exe' -Algorithm SHA256).Hash)  AulaSocdSwitcher.exe"
+          )
+          $lines | Set-Content -Path "./dist/SHA256SUMS.txt" -Encoding ASCII
           Get-Content "./dist/SHA256SUMS.txt"
 
       - name: Upload build artifact
@@ -44,6 +49,7 @@ jobs:
         with:
           name: AulaSocdSwitcher-win
           path: |
+            dist/AulaSocdSwitcher-Setup.exe
             dist/AulaSocdSwitcher.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -54,5 +60,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            dist/AulaSocdSwitcher-Setup.exe
             dist/AulaSocdSwitcher.exe
             dist/SHA256SUMS.txt

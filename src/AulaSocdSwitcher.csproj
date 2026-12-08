@@ -10,7 +10,7 @@
     <DebugSymbols>false</DebugSymbols>
     <UseWindowsForms>true</UseWindowsForms>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Authors>henriwasd</Authors>
     <Product>AULA HE SOCD &amp; Profile Switcher</Product>
     <Description>Alternador automatico de SOCD e perfis via HID (2.4GHz e USB) para teclados magneticos AULA/SONiX HE</Description>
