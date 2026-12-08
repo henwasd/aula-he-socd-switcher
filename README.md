@@ -1,8 +1,20 @@
 # AULA HE SOCD & Profile Switcher
 
-Utilitário nativo para Windows (~42 KB, zero dependências) que detecta automaticamente quando **Counter-Strike 2 (`cs2.exe`)** abre ou fecha e alterna o **SOCD** (e opcionalmente o **perfil completo com LED/cor por tecla e Game Mode**) diretamente na memória do teclado via protocolo oficial **HID (`0xAA`/`0x55`)** — funcionando tanto no **dongle 2.4GHz** quanto no **cabo USB**, sem precisar abrir o navegador.
+Aplicativo nativo com interface gráfica para Windows (~65 KB, zero dependências) que permite **ativar/desativar o SOCD manualmente** e configurar **regras por processo** (quais jogos/apps devem desativar ou ativar o SOCD automaticamente) diretamente na memória do teclado via protocolo oficial **HID (`0xAA`/`0x55`)** — funcionando tanto no **dongle 2.4GHz** quanto no **cabo USB**, sem precisar abrir o navegador.
 
-> **Segurança / Anti-Cheat:** o executável apenas envia o mesmo pacote oficial de configuração HID do AULA HUB diretamente ao teclado quando o processo do jogo inicia ou fecha. Ele **não** intercepta teclas, **não** injeta inputs no Windows e **não** lê/escreve memória do jogo.
+> **Segurança / Anti-Cheat:** o executável apenas envia o mesmo pacote oficial de configuração HID do AULA HUB diretamente ao teclado quando um processo configurado abre ou fecha. Ele **não** intercepta teclas, **não** injeta inputs no Windows e **não** lê/escreve memória de jogos.
+
+---
+
+## Principais recursos (v1.1+)
+
+- **Interface gráfica dark-mode + Bandeja do Sistema (System Tray):**
+  - Botões diretos **ATIVAR SOCD (Normal)** e **DESATIVAR SOCD (CS2)** com indicador de status em tempo real e leitura de firmware/bateria.
+  - **Regras por processo configuráveis:** escolha qualquer `.exe` (digitando ou pelo seletor **"Escolher aberto..."** que lista todos os jogos/apps em execução), marque/desmarque se a regra está ativa e defina se aquele processo deve **Desativar SOCD** ou **Ativar SOCD**.
+  - **Prioridade de segurança anti-VAC:** se mais de um processo da lista estiver aberto ao mesmo tempo, qualquer regra ativa de **Desativar SOCD** tem prioridade sobre **Ativar SOCD**.
+  - **Ação padrão em repouso:** escolha o que fazer quando nenhum processo da lista estiver aberto (*Ativar SOCD*, *Desativar SOCD* ou *Manter estado atual*).
+  - **Snapshots de perfil completo (opcional):** salve `normal.json` e `cs2.json` direto pela interface para trocar também a **cor/LEDs por tecla** e **Game Mode** junto com o SOCD.
+  - **Iniciar com o Windows (`--minimized`):** inicia silenciosamente direto na bandeja com 1 clique, sem precisar de privilégio de Administrador.
 
 ---
 
@@ -24,30 +36,14 @@ O aplicativo faz descoberta automática de qualquer teclado magnético AULA/SONi
 
 1. Baixe `AulaSocdSwitcher.exe` na aba **[Releases](../../releases)** (ou nos *Artifacts* da aba **Actions**).
 2. Coloque o executável em uma pasta fixa (ex.: `C:\Tools\AulaSocdSwitcher\AulaSocdSwitcher.exe`) e dê duplo clique.
-3. Um ícone circular aparecerá na bandeja do sistema (perto do relógio). Clique com o botão direito para:
-   - Ativar **"Iniciar com o Windows"** (1 clique, sem precisar de Admin).
-   - Salvar snapshots completos de perfil (**Normal / SOCD ON** e **CS2 / SOCD OFF**, incluindo cores LED por tecla).
-   - Alternar manualmente, consultar a bateria ou abrir o `watcher.log`.
-
----
-
-## Como funciona
-
-### Modo 1 — Automático (zero configuração)
-Basta rodar `AulaSocdSwitcher.exe` com o SOCD ativado no teclado:
-- Na primeira troca, ele detecta automaticamente todas as teclas configuradas com **SOCD** (`pageType = 0x0B`), salva um backup em `keymatrix-backup.bin`, desliga o SOCD quando `cs2.exe` abre e religa quando `cs2.exe` fecha.
-
-### Modo 2 — Perfis completos (SOCD + cor de LED para identificação visual)
-Se você quiser também mudar a cor dos LEDs (por exemplo, um detalhe vermelho quando SOCD está ON e verde quando está OFF):
-1. Deixe o teclado no seu **perfil Normal (SOCD ON)** e clique com o botão direito no ícone da bandeja -> **Salvar perfil atual como Normal (SOCD ON)** (`profiles\normal.json`).
-2. Troque para o seu **perfil do CS2 (SOCD OFF + outra cor)** no AULA HUB, feche a aba do site e clique -> **Salvar perfil atual como CS2 (SOCD OFF)** (`profiles\cs2.json`).
-3. A partir daí, o aplicativo compara os dois arquivos e envia **apenas os blocos que mudam** (teclas/SOCD + LED/cor por tecla + Game Mode) sempre que `cs2.exe` abrir ou fechar.
+3. Configure suas regras de processos na interface, marque **Iniciar com o Windows (na bandeja)** e pronto! Ao fechar no `X`, o app continua monitorando na bandeja (duplo clique no ícone da bandeja reabre a janela).
 
 ---
 
 ## Comandos CLI (opcional)
 
 ```powershell
+AulaSocdSwitcher.exe --minimized     # Inicia minimizado na bandeja (usado no boot do Windows)
 AulaSocdSwitcher.exe --list          # Lista teclados suportados conectados
 AulaSocdSwitcher.exe --status        # Mostra conexao, firmware e bateria
 AulaSocdSwitcher.exe --cs2           # Aplica modo CS2 (SOCD OFF) agora
@@ -72,4 +68,4 @@ O executável será gerado em `dist\AulaSocdSwitcher.exe`.
 
 O workflow [.github/workflows/build.yml](.github/workflows/build.yml):
 - Compila `AulaSocdSwitcher.exe` em `windows-latest` a cada push/PR na `main`, executa smoke test (`--help`), gera `SHA256SUMS.txt` e disponibiliza o artifact.
-- Ao publicar uma tag `v*` (ex.: `git tag v1.0.0 && git push origin v1.0.0`), cria automaticamente uma **GitHub Release** com o `.exe` e o checksum anexados.
+- Ao publicar uma tag `v*` (ex.: `git tag v1.1.0 && git push origin v1.1.0`), cria automaticamente uma **GitHub Release** com o `.exe` e o checksum anexados.

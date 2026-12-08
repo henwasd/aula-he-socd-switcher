@@ -8,6 +8,9 @@ namespace AulaSocdSwitcher
 {
     internal static class Program
     {
+        private const string MutexName = @"Local\AulaHeSocdSwitcherExeMutex";
+        private const string ShowUiEventName = @"Local\AulaHeSocdSwitcherShowUiEvent";
+
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
 
@@ -18,20 +21,34 @@ namespace AulaSocdSwitcher
             string configPath = Path.Combine(baseDir, "config.json");
             var config = AppConfig.LoadOrCreate(configPath);
 
+            bool startMinimized = false;
             if (args != null && args.Length > 0)
             {
-                AttachConsole(-1);
-                return RunCli(args, config, baseDir);
+                string first = args[0].Trim().ToLowerInvariant();
+                if (first == "--minimized" || first == "--tray")
+                {
+                    startMinimized = true;
+                }
+                else
+                {
+                    AttachConsole(-1);
+                    return RunCli(args, config, baseDir);
+                }
             }
 
             bool createdNew;
-            using (var mutex = new Mutex(true, @"Local\AulaHeSocdSwitcherExeMutex", out createdNew))
+            using (var mutex = new Mutex(true, MutexName, out createdNew))
+            using (var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowUiEventName))
             {
-                if (!createdNew) return 0;
+                if (!createdNew)
+                {
+                    if (!startMinimized) showEvent.Set();
+                    return 0;
+                }
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApplication(baseDir, config));
+                Application.Run(new MainForm(baseDir, config, startMinimized, showEvent));
                 GC.KeepAlive(mutex);
                 return 0;
             }
@@ -46,13 +63,14 @@ namespace AulaSocdSwitcher
                 {
                     case "--help":
                     case "-h":
-                        Console.WriteLine("AULA HE SOCD & Profile Switcher");
-                        Console.WriteLine("Uso sem argumentos: inicia na bandeja do Windows monitorando cs2.exe.");
+                        Console.WriteLine("AULA HE SOCD & Profile Switcher v1.1.0");
+                        Console.WriteLine("Uso sem argumentos: abre a interface grafica e monitora as regras de processos.");
                         Console.WriteLine("Comandos CLI:");
+                        Console.WriteLine("  --minimized    Inicia minimizado direto na bandeja do Windows");
                         Console.WriteLine("  --list         Lista teclados AULA/SONiX HE suportados conectados");
                         Console.WriteLine("  --status       Mostra conexao, firmware e bateria do teclado");
-                        Console.WriteLine("  --cs2          Aplica perfil CS2 / desliga SOCD agora");
-                        Console.WriteLine("  --normal       Aplica perfil Normal / liga SOCD agora");
+                        Console.WriteLine("  --cs2          Aplica modo CS2 / desliga SOCD agora");
+                        Console.WriteLine("  --normal       Aplica modo Normal / liga SOCD agora");
                         Console.WriteLine("  --save-normal  Salva snapshot completo atual como profiles\\normal.json");
                         Console.WriteLine("  --save-cs2     Salva snapshot completo atual como profiles\\cs2.json");
                         return 0;

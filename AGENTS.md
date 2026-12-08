@@ -9,9 +9,11 @@ Este repositório contém o **AULA HE SOCD & Profile Switcher**, um executável 
 - `src/AulaSocdSwitcher.csproj` — Projeto SDK-style `net48` (`WinExe`), sem pacotes NuGet externos.
 - `src/HidProtocol.cs` — P/Invoke nativo (`setupapi.dll`, `hid.dll`, `kernel32.dll`), descoberta automática de dispositivos suportados e transferência em chunks `0xAA`/`0x55` com I/O overlapped + timeout.
 - `src/ProfileManager.cs` — Captura de snapshots completos (`profiles/normal.json`, `profiles/cs2.json`), aplicação diferencial (envia apenas blocos alterados) e modo automático de fallback (detecta slots `pageType == 0x0B`).
-- `src/TrayApplication.cs` — Aplicativo System Tray (WinForms), monitoramento de processos (`cs2.exe`), captura de perfis pelo menu e opção "Iniciar com o Windows" via `HKCU\...\Run`.
-- `src/Config.cs` — Serialização JSON usando `System.Web.Script.Serialization.JavaScriptSerializer` (embutido no .NET Framework 4.8).
-- `src/Program.cs` — Entry point, single-instance `Mutex` (`Local\AulaHeSocdSwitcherExeMutex`) e modo CLI (`--help`, `--list`, `--status`, `--cs2`, `--normal`, `--save-normal`, `--save-cs2`).
+- `src/ProcessMonitor.cs` — Motor de avaliação das regras por processo (`ProcessRules` + `DefaultWhenIdle`); garante prioridade de segurança para qualquer regra ativa `DisableSocd`.
+- `src/MainForm.cs` — Interface gráfica dark-mode (WinForms) + System Tray integrado, controle manual de SOCD, gestão de regras por processo, log ao vivo, captura de perfis e opção "Iniciar com o Windows" (`--minimized`) via `HKCU\...\Run`.
+- `src/ProcessPickerForm.cs` — Seletor de processos em execução com filtro em tempo real para adicionar jogos/apps sem digitar nomes manualmente.
+- `src/Config.cs` — Serialização JSON usando `System.Web.Script.Serialization.JavaScriptSerializer` (embutido no .NET Framework 4.8), com migração automática de `ProcessNames` (v1.0) para `ProcessRules` (v1.1+).
+- `src/Program.cs` — Entry point, single-instance `Mutex` + `EventWaitHandle` (reabre a janela existente ao clicar novamente no `.exe`), `--minimized` e modo CLI (`--help`, `--list`, `--status`, `--cs2`, `--normal`, `--save-normal`, `--save-cs2`).
 - `build.ps1` — Script de build local e CI. Usa `dotnet build` se funcional, com fallback automático para `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 - `.github/workflows/build.yml` — Compila `AulaSocdSwitcher.exe` em `windows-latest`, roda smoke test `--help`, gera `SHA256SUMS.txt`, sobe artifact e cria GitHub Release em tags `v*`.
 

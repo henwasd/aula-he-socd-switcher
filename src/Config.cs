@@ -22,9 +22,36 @@ namespace AulaSocdSwitcher
         public int Key2 { get; set; }
     }
 
+    public class ProcessRule
+    {
+        public string ProcessName { get; set; }
+        public string Action { get; set; } // "DisableSocd" | "EnableSocd"
+        public bool Enabled { get; set; }
+
+        public static string NormalizeProcessName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            string s = name.Trim();
+            if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(0, s.Length - 4);
+            return s.Trim();
+        }
+    }
+
     public class AppConfig
     {
+        public const string ACTION_DISABLE_SOCD = "DisableSocd";
+        public const string ACTION_ENABLE_SOCD = "EnableSocd";
+        public const string ACTION_KEEP_CURRENT = "KeepCurrent";
+
+        // Mantido para compatibilidade com versoes anteriores (v1.0.0)
         public List<string> ProcessNames { get; set; }
+
+        // Regras por processo (v1.1+)
+        public List<ProcessRule> ProcessRules { get; set; }
+        public string DefaultWhenIdle { get; set; } // "EnableSocd" | "DisableSocd" | "KeepCurrent"
+        public bool AutoMonitorEnabled { get; set; }
+        public bool MinimizeToTrayOnClose { get; set; }
         public int PollIntervalMs { get; set; }
         public bool ShowNotifications { get; set; }
         public int ChunkDelayMs { get; set; }
@@ -35,7 +62,14 @@ namespace AulaSocdSwitcher
         {
             return new AppConfig
             {
-                ProcessNames = new List<string> { "cs2" },
+                ProcessRules = new List<ProcessRule>
+                {
+                    new ProcessRule { ProcessName = "cs2", Action = ACTION_DISABLE_SOCD, Enabled = true },
+                    new ProcessRule { ProcessName = "VALORANT-Win64-Shipping", Action = ACTION_ENABLE_SOCD, Enabled = false }
+                },
+                DefaultWhenIdle = ACTION_ENABLE_SOCD,
+                AutoMonitorEnabled = true,
+                MinimizeToTrayOnClose = true,
                 PollIntervalMs = 1500,
                 ShowNotifications = true,
                 ChunkDelayMs = 25,
@@ -68,11 +102,44 @@ namespace AulaSocdSwitcher
                     var cfg = ser.Deserialize<AppConfig>(raw);
                     if (cfg != null)
                     {
-                        if (cfg.ProcessNames == null || cfg.ProcessNames.Count == 0) cfg.ProcessNames = new List<string> { "cs2" };
+                        bool migrated = false;
+                        if (cfg.ProcessRules == null || cfg.ProcessRules.Count == 0)
+                        {
+                            cfg.ProcessRules = new List<ProcessRule>();
+                            if (cfg.ProcessNames != null && cfg.ProcessNames.Count > 0)
+                            {
+                                foreach (var pn in cfg.ProcessNames)
+                                {
+                                    string clean = ProcessRule.NormalizeProcessName(pn);
+                                    if (!string.IsNullOrEmpty(clean))
+                                        cfg.ProcessRules.Add(new ProcessRule { ProcessName = clean, Action = ACTION_DISABLE_SOCD, Enabled = true });
+                                }
+                            }
+                            if (cfg.ProcessRules.Count == 0)
+                                cfg.ProcessRules = CreateDefault().ProcessRules;
+                            cfg.AutoMonitorEnabled = true;
+                            cfg.MinimizeToTrayOnClose = true;
+                            migrated = true;
+                        }
+                        if (string.IsNullOrEmpty(cfg.DefaultWhenIdle))
+                        {
+                            cfg.DefaultWhenIdle = ACTION_ENABLE_SOCD;
+                            migrated = true;
+                        }
                         if (cfg.PollIntervalMs < 250) cfg.PollIntervalMs = 1500;
                         if (cfg.ChunkDelayMs < 0) cfg.ChunkDelayMs = 25;
                         if (cfg.Devices == null || cfg.Devices.Count == 0) cfg.Devices = CreateDefault().Devices;
                         if (cfg.AutoDetectedSocdSlots == null) cfg.AutoDetectedSocdSlots = new List<SocdSlotEntry>();
+
+                        // Normaliza nomes e acoes
+                        foreach (var r in cfg.ProcessRules)
+                        {
+                            r.ProcessName = ProcessRule.NormalizeProcessName(r.ProcessName);
+                            if (r.Action != ACTION_DISABLE_SOCD && r.Action != ACTION_ENABLE_SOCD)
+                                r.Action = ACTION_DISABLE_SOCD;
+                        }
+
+                        if (migrated) cfg.Save(path);
                         return cfg;
                     }
                 }
@@ -85,6 +152,7 @@ namespace AulaSocdSwitcher
 
         public void Save(string path)
         {
+            ProcessNames = null; // usa apenas ProcessRules no formato novo
             var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             string json = JsonFormatter.Format(ser.Serialize(this));
             File.WriteAllText(path, json, new System.Text.UTF8Encoding(false));
