@@ -12,8 +12,9 @@ namespace AulaSocdInstaller
 {
     internal static class SetupProgram
     {
-        private const string AppName = "AULA HE SOCD Switcher";
-        private const string AppVersion = "1.2.0";
+        private const string AppName = "AULA HE Control";
+        private const string LegacyAppName = "AULA HE SOCD Switcher";
+        private const string AppVersion = "2.0.0";
         private const string ExeName = "AulaSocdSwitcher.exe";
         private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string UninstallRegPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\AulaSocdSwitcher";
@@ -137,16 +138,28 @@ namespace AulaSocdInstaller
             }
             catch { }
 
-            // Atalho no Menu Iniciar
             string startMenuDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+            // Remove atalho v1.x antigo para nao duplicar
+            try
+            {
+                string oldStartLnk = Path.Combine(startMenuDir, LegacyAppName + ".lnk");
+                if (File.Exists(oldStartLnk)) File.Delete(oldStartLnk);
+                string oldDesktopLnk = Path.Combine(desktopDir, LegacyAppName + ".lnk");
+                if (File.Exists(oldDesktopLnk)) File.Delete(oldDesktopLnk);
+            }
+            catch { }
+
+            // Atalho no Menu Iniciar
             string startMenuLnk = Path.Combine(startMenuDir, AppName + ".lnk");
-            CreateShortcut(startMenuLnk, targetExe, "", installDir, "Alternador automático de SOCD e perfis para teclados AULA HE");
+            CreateShortcut(startMenuLnk, targetExe, "", installDir, "Central de controle completo (SOCD, LEDs, Atuação/RT, Teclas e Desempenho) para teclados AULA HE");
 
             // Atalho na Area de Trabalho (opcional)
             if (createDesktopShortcut)
             {
-                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
-                CreateShortcut(desktopLnk, targetExe, "", installDir, "Alternador automático de SOCD e perfis para teclados AULA HE");
+                string desktopLnk = Path.Combine(desktopDir, AppName + ".lnk");
+                CreateShortcut(desktopLnk, targetExe, "", installDir, "Central de controle completo (SOCD, LEDs, Atuação/RT, Teclas e Desempenho) para teclados AULA HE");
             }
 
             // Inicializacao automatica com o Windows (minimizado na bandeja)
@@ -208,10 +221,19 @@ namespace AulaSocdInstaller
 
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallRegPath, false); } catch { }
 
-            string startMenuLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk");
-            string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
-            try { if (File.Exists(startMenuLnk)) File.Delete(startMenuLnk); } catch { }
-            try { if (File.Exists(desktopLnk)) File.Delete(desktopLnk); } catch { }
+            string startMenuDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string[] shortcutPaths = new string[]
+            {
+                Path.Combine(startMenuDir, AppName + ".lnk"),
+                Path.Combine(desktopDir, AppName + ".lnk"),
+                Path.Combine(startMenuDir, LegacyAppName + ".lnk"),
+                Path.Combine(desktopDir, LegacyAppName + ".lnk")
+            };
+            for (int i = 0; i < shortcutPaths.Length; i++)
+            {
+                try { if (File.Exists(shortcutPaths[i])) File.Delete(shortcutPaths[i]); } catch { }
+            }
 
             string installDir = GetInstallDir();
             try
@@ -239,96 +261,176 @@ namespace AulaSocdInstaller
 
         private class InstallerForm : Form
         {
+            private static readonly Color Bg0Hard = Color.FromArgb(0x1D, 0x20, 0x21);
+            private static readonly Color Bg0 = Color.FromArgb(0x28, 0x28, 0x28);
+            private static readonly Color BgCard = Color.FromArgb(0x32, 0x30, 0x2F);
+            private static readonly Color Bg1 = Color.FromArgb(0x3C, 0x38, 0x36);
+            private static readonly Color Bg2 = Color.FromArgb(0x50, 0x49, 0x45);
+            private static readonly Color Fg0 = Color.FromArgb(0xFB, 0xF1, 0xC7);
+            private static readonly Color Fg1 = Color.FromArgb(0xEB, 0xDB, 0xB2);
+            private static readonly Color Fg4 = Color.FromArgb(0xA8, 0x99, 0x84);
+            private static readonly Color Orange = Color.FromArgb(0xFE, 0x80, 0x19);
+            private static readonly Color OrangeDark = Color.FromArgb(0xD6, 0x5D, 0x0E);
+            private static readonly Color Yellow = Color.FromArgb(0xFA, 0xBD, 0x2F);
+
             private readonly CheckBox _chkStartup;
             private readonly CheckBox _chkDesktop;
             private readonly CheckBox _chkLaunch;
-            private readonly Label _lblPath;
             private readonly Button _btnInstall;
+            private readonly float _dpiScale;
+
+            private int S(int px) { return (int)Math.Round(px * _dpiScale); }
 
             public InstallerForm()
             {
+                using (var g = CreateGraphics())
+                    _dpiScale = Math.Max(1.0f, g.DpiX / 96f);
+
                 Text = "Instalar " + AppName + " v" + AppVersion;
-                Size = new Size(490, 320);
+                AutoScaleMode = AutoScaleMode.None;
+                ClientSize = new Size(S(486), S(320));
                 StartPosition = FormStartPosition.CenterScreen;
                 FormBorderStyle = FormBorderStyle.FixedDialog;
                 MaximizeBox = false;
-                BackColor = Color.FromArgb(18, 21, 28);
-                ForeColor = Color.FromArgb(240, 244, 250);
-                Font = new Font("Segoe UI", 9.5f);
+                MinimizeBox = false;
+                BackColor = Bg0;
+                ForeColor = Fg1;
+                Font = new Font("Segoe UI", 9f);
 
-                var lblTitle = new Label
+                var banner = new Panel
+                {
+                    Location = new Point(0, 0),
+                    Size = new Size(S(486), S(46)),
+                    BackColor = Bg0Hard
+                };
+                banner.Paint += (s, e) =>
+                {
+                    using (var p = new Pen(Bg1))
+                        e.Graphics.DrawLine(p, 0, banner.Height - 1, banner.Width, banner.Height - 1);
+                };
+                banner.Controls.Add(new Label
                 {
                     Text = AppName + " v" + AppVersion,
-                    Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
-                    Location = new Point(22, 18),
-                    AutoSize = true
-                };
+                    Location = new Point(S(16), S(10)),
+                    Size = new Size(S(454), S(26)),
+                    ForeColor = Orange,
+                    Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                    TextAlign = ContentAlignment.MiddleLeft
+                });
+                Controls.Add(banner);
+
                 var lblSub = new Label
                 {
-                    Text = "Alternador automático de SOCD e perfis via HID (2.4GHz e USB)\npara teclados magnéticos AULA / SONiX HE.",
-                    ForeColor = Color.FromArgb(160, 172, 194),
-                    Location = new Point(22, 50),
-                    Size = new Size(430, 38)
+                    Text = "Central de controle para teclados magnéticos AULA / SONiX HE (2.4GHz e USB):\nPerfis, Automação SOCD, LEDs, Atuação / Rapid Trigger, Teclas e Desempenho.",
+                    Location = new Point(S(16), S(56)),
+                    Size = new Size(S(454), S(36)),
+                    ForeColor = Fg4,
+                    Font = new Font("Segoe UI", 8.5f)
                 };
+                Controls.Add(lblSub);
 
-                _lblPath = new Label
+                var pnlDest = new Panel
                 {
-                    Text = "Pasta de instalação:\n" + GetInstallDir(),
-                    ForeColor = Color.FromArgb(147, 197, 253),
-                    Font = new Font("Segoe UI", 8.5f),
-                    Location = new Point(22, 96),
-                    Size = new Size(430, 36)
+                    Location = new Point(S(16), S(98)),
+                    Size = new Size(S(454), S(62)),
+                    BackColor = BgCard
                 };
+                pnlDest.Paint += (s, e) =>
+                {
+                    using (var p = new Pen(Bg2))
+                        e.Graphics.DrawRectangle(p, 0, 0, pnlDest.Width - 1, pnlDest.Height - 1);
+                };
+                pnlDest.Controls.Add(new Label
+                {
+                    Text = "Pasta de destino (perfis existentes serão preservados e migrados)",
+                    Location = new Point(S(10), S(7)),
+                    Size = new Size(S(434), S(18)),
+                    ForeColor = Yellow,
+                    Font = new Font("Segoe UI", 8.25f, FontStyle.Bold)
+                });
+                var txtPath = new TextBox
+                {
+                    Text = GetInstallDir(),
+                    ReadOnly = true,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    BackColor = Bg0Hard,
+                    ForeColor = Fg0,
+                    Location = new Point(S(10), S(29)),
+                    Size = new Size(S(434), S(24))
+                };
+                pnlDest.Controls.Add(txtPath);
+                Controls.Add(pnlDest);
 
+                var pnlOpts = new Panel
+                {
+                    Location = new Point(S(16), S(168)),
+                    Size = new Size(S(454), S(94)),
+                    BackColor = BgCard
+                };
+                pnlOpts.Paint += (s, e) =>
+                {
+                    using (var p = new Pen(Bg2))
+                        e.Graphics.DrawRectangle(p, 0, 0, pnlOpts.Width - 1, pnlOpts.Height - 1);
+                };
                 _chkStartup = new CheckBox
                 {
                     Text = "Iniciar automaticamente com o Windows (minimizado na bandeja)",
                     Checked = true,
-                    Location = new Point(22, 140),
-                    AutoSize = true
+                    Location = new Point(S(12), S(12)),
+                    AutoSize = true,
+                    ForeColor = Fg1
                 };
                 _chkDesktop = new CheckBox
                 {
                     Text = "Criar atalho na Área de Trabalho",
                     Checked = true,
-                    Location = new Point(22, 168),
-                    AutoSize = true
+                    Location = new Point(S(12), S(38)),
+                    AutoSize = true,
+                    ForeColor = Fg1
                 };
                 _chkLaunch = new CheckBox
                 {
-                    Text = "Abrir o aplicativo após a instalação",
+                    Text = "Abrir o aplicativo após concluir a instalação",
                     Checked = true,
-                    Location = new Point(22, 196),
-                    AutoSize = true
+                    Location = new Point(S(12), S(64)),
+                    AutoSize = true,
+                    ForeColor = Fg1
                 };
+                pnlOpts.Controls.Add(_chkStartup);
+                pnlOpts.Controls.Add(_chkDesktop);
+                pnlOpts.Controls.Add(_chkLaunch);
+                Controls.Add(pnlOpts);
 
                 _btnInstall = new Button
                 {
                     Text = "Instalar",
-                    Location = new Point(268, 234),
-                    Size = new Size(100, 34),
+                    Location = new Point(S(266), S(276)),
+                    Size = new Size(S(108), S(32)),
                     FlatStyle = FlatStyle.Flat,
-                    BackColor = Color.FromArgb(59, 130, 246),
-                    ForeColor = Color.White,
-                    Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                    BackColor = OrangeDark,
+                    ForeColor = Fg0,
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                     Cursor = Cursors.Hand
                 };
-                _btnInstall.FlatAppearance.BorderSize = 0;
+                _btnInstall.FlatAppearance.BorderColor = Orange;
+                _btnInstall.FlatAppearance.MouseOverBackColor = Orange;
                 _btnInstall.Click += OnInstallClick;
 
                 var btnCancel = new Button
                 {
                     Text = "Cancelar",
-                    Location = new Point(376, 234),
-                    Size = new Size(82, 34),
+                    Location = new Point(S(382), S(276)),
+                    Size = new Size(S(88), S(32)),
                     FlatStyle = FlatStyle.Flat,
-                    BackColor = Color.FromArgb(42, 49, 66),
-                    ForeColor = Color.White,
-                    DialogResult = DialogResult.Cancel
+                    BackColor = Bg1,
+                    ForeColor = Fg1,
+                    DialogResult = DialogResult.Cancel,
+                    Cursor = Cursors.Hand
                 };
-                btnCancel.FlatAppearance.BorderColor = Color.FromArgb(64, 74, 98);
+                btnCancel.FlatAppearance.BorderColor = Bg2;
 
-                Controls.AddRange(new Control[] { lblTitle, lblSub, _lblPath, _chkStartup, _chkDesktop, _chkLaunch, _btnInstall, btnCancel });
+                Controls.Add(_btnInstall);
+                Controls.Add(btnCancel);
                 AcceptButton = _btnInstall;
                 CancelButton = btnCancel;
             }
@@ -336,7 +438,13 @@ namespace AulaSocdInstaller
             protected override void OnHandleCreated(EventArgs e)
             {
                 base.OnHandleCreated(e);
-                try { int v = 1; DwmSetWindowAttribute(Handle, 20, ref v, sizeof(int)); } catch { }
+                try
+                {
+                    int v = 1;
+                    if (DwmSetWindowAttribute(Handle, 20, ref v, sizeof(int)) != 0)
+                        DwmSetWindowAttribute(Handle, 19, ref v, sizeof(int));
+                }
+                catch { }
             }
 
             private void OnInstallClick(object sender, EventArgs e)
@@ -347,7 +455,7 @@ namespace AulaSocdInstaller
                 {
                     PerformInstall(GetInstallDir(), _chkStartup.Checked, _chkDesktop.Checked, _chkLaunch.Checked);
                     MessageBox.Show(this,
-                        AppName + " instalado com sucesso!\n\nDica: ao minimizar ou fechar a janela, o aplicativo vai direto para a bandeja do sistema (perto do relógio).",
+                        AppName + " v" + AppVersion + " instalado com sucesso!\n\nDica: ao minimizar ou fechar a janela (X), o aplicativo continua ativo na bandeja do Windows.",
                         "Instalação concluída", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     Close();
                 }

@@ -1,28 +1,43 @@
-# AULA HE SOCD & Profile Switcher
+# AULA HE Control (v2.0.0)
 
-Aplicativo nativo com interface gráfica para Windows (~65 KB, zero dependências) que permite **ativar/desativar o SOCD manualmente** e configurar **regras por processo** (quais jogos/apps devem desativar ou ativar o SOCD automaticamente) diretamente na memória do teclado via protocolo oficial **HID (`0xAA`/`0x55`)** — funcionando tanto no **dongle 2.4GHz** quanto no **cabo USB**, sem precisar abrir o navegador.
+Central de controle nativo para Windows (~185 KB, zero dependências externas) para teclados magnéticos **AULA / SONiX HE** (como o **AULA MINI60HE MAX**) usando o protocolo oficial **HID (`0xAA`/`0x55`)** tanto via **dongle 2.4GHz** quanto via **cabo USB**.
 
-> **Segurança / Anti-Cheat:** o executável apenas envia o mesmo pacote oficial de configuração HID do AULA HUB diretamente ao teclado quando um processo configurado abre ou fecha. Ele **não** intercepta teclas, **não** injeta inputs no Windows e **não** lê/escreve memória de jogos.
+Interface moderna em tema **Gruvbox Dark** (navegação lateral, `Segoe UI`, teclado visual arredondado e barra de título escura), rápida, direta e sem navegador aberto em segundo plano.
+
+> **Segurança / Anti-Cheat:** o aplicativo comunica apenas por pacotes HID oficiais de configuração com o teclado. Ele **não** intercepta teclas, **não** injeta inputs no Windows e **não** lê/escreve memória de jogos. Se mais de uma regra de processo estiver ativa, **Desativar SOCD** sempre tem prioridade de segurança (anti-VAC).
 
 ---
 
-## Principais recursos (v1.2+)
+## As 5 abas do AULA HE Control
 
-- **Instalador nativo para Windows (`AulaSocdSwitcher-Setup.exe`):**
-  - Instala em `%LOCALAPPDATA%\Programs\AulaSocdSwitcher` (sem precisar de Admin/UAC), cria atalhos no Menu Iniciar e Área de Trabalho, ativa a inicialização automática com o Windows (`--minimized`) e registra desinstalador em *Configurações -> Aplicativos*.
-- **Interface minimalista dark-mode + Bandeja do Sistema (System Tray):**
-  - Barra de título escura nativa do Windows 11, alta nitidez DPI e janela compacta (`400 × 470`).
-  - **Botão grande central:** 1 clique alterna entre **SOCD: LIGADO** e **SOCD: DESLIGADO**, com status e bateria do teclado no topo.
-  - **Minimizar para a bandeja:** clicar em Minimizar (`_`) ou Fechar (`X`) envia direto para a bandeja de notificações (clique esquerdo no ícone reabre a janela).
-  - **Regras por processo configuráveis:** adicione qualquer jogo/app (digitando ou pelo botão **"Escolher..."**), clique na tag para alternar entre **Desativar SOCD** e **Ativar SOCD**, ou remova no `×`.
-  - **Prioridade de segurança anti-VAC:** se mais de um processo da lista estiver aberto ao mesmo tempo, qualquer regra ativa de **Desativar SOCD** tem prioridade sobre **Ativar SOCD**.
-  - **Perfis completos (opcional):** em `Opções ▾`, salve `normal.json` e `cs2.json` para trocar também a **cor/LEDs por tecla** e **Game Mode** junto com o SOCD.
+1. **`Geral & Automação`**
+   - **Status e controle rápido do SOCD:** indicador visual grande na tela e ícone na bandeja (**Vermelho = LIGADO** / **Azul = DESLIGADO**).
+   - **Indicador Visual no Teclado:** escolha exatamente quais teclas do teclado (ex.: desenho de coração ou indicador personalizado) mudam de cor/brilho quando o SOCD liga ou desliga.
+   - **Perfis ilimitados:** crie, duplique, renomeie, exclua ou capture perfis inteiros direto do teclado (`profiles/*.json`).
+   - **Regras por processo:** associe qualquer `.exe` para alternar o SOCD e/ou trocar o perfil automaticamente ao abrir e restaurar ao fechar.
+
+2. **`LEDs`**
+   - **Modo Personalizado por tecla (2.4GHz + USB):** cor de fundo, pintura por tecla com mouse (clique/arrasto esquerdo pinta, direito apaga) e brilho individual pela roda do mouse (`0–100%`) com controle único de brilho (sem sliders duplicados).
+   - **19 Modos Nativos do Firmware (2.4GHz + USB):** acesso direto aos efeitos salvos no teclado com ajuste de velocidade, brilho, direção e cor aleatória/fixa.
+   - **Camada animada USB Live (`0x32`):** efeitos em tempo real (~25 FPS) sobre teclas fixadas quando conectado no cabo USB (em 2.4GHz entra automaticamente em standby silencioso).
+
+3. **`Atuação / RT`**
+   - Ponto de atuação individual ou em grupo (`0.10–3.80 mm`), com seleção rápida (**Todas (61)**, **WASD**, **Movimento + Ctrl/Shift/Espaço** ou clique/arrasto).
+   - **Rapid Trigger (ON/OFF)**, sensibilidade de pressionamento e soltura (`0.02–2.00 mm`), **Continuous Rapid Trigger (`IsWholeFast`)** e **Modo Turbo (`IsRampageMode`)**.
+
+4. **`Teclas & SOCD`**
+   - **Remapeamento visual em 1 clique** na **Camada Principal (`0x22`)** e **Camada FN (`0x26`)**: chips rápidos para Setas/Navegação, F1–F12, Mídia/Volume, Botões de Mouse, lista completa HID ou Desativar tecla.
+   - **Editor Visual de Pares SOCD (Snap Tap):** clique diretamente em duas teclas no teclado para parear (ex.: `A ↔ D`, `W ↔ S`) com os 4 modos oficiais de prioridade (**Última tecla / Snap Tap**, **Prioridade Tecla 1**, **Prioridade Tecla 2** ou **Neutro**), integrado com a automação ON/OFF.
+
+5. **`Desempenho`**
+   - **Polling Rate:** `125`, `250`, `500`, `1000`, `2000`, `4000` ou `8000 Hz`.
+   - **Energia sem fio (2.4GHz):** tempo de suspensão (`0–30 min`), **Modo Windows / macOS**, **NKRO**.
+   - **Travas rápidas:** desabilitar tecla Windows, Alt+Tab e Alt+F4.
+   - **Zonas mortas e estabilidade:** Top/Bottom Deadzone (`0.00–1.00 mm`), **Modo Estabilidade** e **Auto-Calibração Adaptativa**.
 
 ---
 
 ## Teclados suportados (protocolo AULA / SONiX HE)
-
-O aplicativo faz descoberta automática de qualquer teclado magnético AULA/SONiX que utilize o protocolo HID `0xAA`/`0x55`:
 
 | Modo | Vendor ID (VID) | Product ID (PID) | Interface HID (UsagePage / Usage) | Exemplos |
 |---|---|---|---|---|
@@ -30,16 +45,16 @@ O aplicativo faz descoberta automática de qualquer teclado magnético AULA/SONi
 | **USB Cabeado** | `0x0C45` | `0x80A1`, `0x80A2`, `0x80B2`, `0x8032` (e outros `0x0C45`) | `0xFF68:0x0061` | AULA MINI60HE MAX (USB), MINI60/68 HE |
 | **USB Cabeado** | `0x38A6` | `0x2710`–`0x2908` (qualquer PID `0x38A6`) | `0xFF68:0x0061` | Teclados magnéticos AULA HE (`0x38A6`) |
 
-> Testado ao vivo em hardware real no **AULA MINI60HE MAX (Firmware 1.53)** tanto via **dongle 2.4GHz (`0x0C45:0xFEFC` / `0xFF80`)** quanto via **cabo USB (`0x0C45:0x80A1` / `0xFF68`)**. Outros VID/PIDs compatíveis podem ser adicionados diretamente no `config.json`.
+> Testado ao vivo em hardware real no **AULA MINI60HE MAX (Firmware 1.53)** tanto via **dongle 2.4GHz (`0x0C45:0xFEFC` / `0xFF80`)** quanto via **cabo USB (`0x0C45:0x80A1` / `0xFF68`)**.
 
 ---
 
-## Download (GitHub Releases / Actions)
+## Download e Instalação
 
 1. Acesse a aba **[Releases](../../releases)** e baixe:
-   - **`AulaSocdSwitcher-Setup.exe`** *(recomendado)* — instalador com 1 clique, atalhos, inicialização automática com o Windows e desinstalador oficial.
+   - **`AulaSocdSwitcher-Setup.exe`** *(recomendado)* — instalador em `%LOCALAPPDATA%\Programs\AulaSocdSwitcher` (sem Admin), migra automaticamente perfis da v1.x preservando backup em `profiles/_legacy_backup/`, cria atalhos e configura inicialização na bandeja (`--minimized`).
    - **`AulaSocdSwitcher.exe`** — versão portátil standalone (sem instalação).
-2. Ao instalar e abrir, o app já fica pronto para controlar o SOCD manualmente e monitorar os processos configurados (minimizar envia direto para a bandeja).
+2. Ao minimizar (`_`) ou fechar (`X`), o programa vai direto para a bandeja do sistema perto do relógio.
 
 ---
 
@@ -49,26 +64,20 @@ O aplicativo faz descoberta automática de qualquer teclado magnético AULA/SONi
 AulaSocdSwitcher.exe --minimized     # Inicia minimizado na bandeja (usado no boot do Windows)
 AulaSocdSwitcher.exe --list          # Lista teclados suportados conectados
 AulaSocdSwitcher.exe --status        # Mostra conexao, firmware e bateria
-AulaSocdSwitcher.exe --cs2           # Aplica modo CS2 (SOCD OFF) agora
-AulaSocdSwitcher.exe --normal        # Aplica modo Normal (SOCD ON) agora
-AulaSocdSwitcher.exe --save-normal   # Salva snapshot atual como profiles\normal.json
-AulaSocdSwitcher.exe --save-cs2      # Salva snapshot atual como profiles\cs2.json
+AulaSocdSwitcher.exe --cs2           # Desliga SOCD no perfil ativo agora
+AulaSocdSwitcher.exe --normal        # Liga SOCD no perfil ativo agora
+AulaSocdSwitcher.exe --save-normal   # Captura estado atual do teclado para o perfil Padrao
 ```
 
 ---
 
-## Compilação local
+## Compilação local e CI/CD
 
-Requer apenas Windows 10/11 (usa `dotnet` SDK se disponível ou o `csc.exe` do .NET Framework 4.x já embutido no Windows):
+Requer apenas Windows 10/11 (usa `dotnet` SDK ou `csc.exe` do .NET Framework 4.x já embutido no Windows):
 
 ```powershell
 .\build.ps1
 ```
 
-O executável será gerado em `dist\AulaSocdSwitcher.exe`.
-
-## CI/CD (GitHub Actions)
-
-O workflow [.github/workflows/build.yml](.github/workflows/build.yml):
-- Compila `AulaSocdSwitcher.exe` em `windows-latest` a cada push/PR na `main`, executa smoke test (`--help`), gera `SHA256SUMS.txt` e disponibiliza o artifact.
-- Ao publicar uma tag `v*` (ex.: `git tag v1.1.0 && git push origin v1.1.0`), cria automaticamente uma **GitHub Release** com o `.exe` e o checksum anexados.
+Os executáveis são gerados em `dist\AulaSocdSwitcher.exe` e `dist\AulaSocdSwitcher-Setup.exe`.
+O workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) compila e valida `--help` na `main` e publica Releases automaticamente em tags `v*`.

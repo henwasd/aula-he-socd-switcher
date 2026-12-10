@@ -16,104 +16,104 @@ namespace AulaSocdSwitcher
         }
 
         private readonly List<ProcItem> _allItems = new List<ProcItem>();
+        private readonly float _dpiScale;
         private readonly TextBox _txtSearch;
         private readonly ListView _listView;
-        private readonly Button _btnSelect;
+        private readonly GruvboxButton _btnSelect;
 
         public string SelectedProcessName { get; private set; }
 
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
+
         public ProcessPickerForm()
         {
-            Text = "Escolher processo em execucao";
-            Size = new Size(520, 440);
+            using (var g = CreateGraphics())
+                _dpiScale = Math.Max(1.0f, g.DpiX / 96f);
+
+            Text = "Escolher programa em execução";
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(S(520), S(422));
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            BackColor = Color.FromArgb(18, 21, 28);
-            ForeColor = Color.FromArgb(235, 240, 248);
-            Font = new Font("Segoe UI", 9.5f);
+            BackColor = GruvboxTheme.Bg0;
+            ForeColor = GruvboxTheme.Fg1;
+            Font = new Font("Segoe UI", 9f);
 
             var lbl = new Label
             {
-                Text = "Selecione um jogo ou aplicativo rodando agora (duplo clique para escolher):",
-                Location = new Point(14, 12),
-                Size = new Size(476, 22),
-                ForeColor = Color.FromArgb(180, 190, 208)
+                Text = "Selecione um jogo ou programa em execução (duplo clique para adicionar):",
+                Location = new Point(S(14), S(12)),
+                Size = new Size(S(492), S(20)),
+                ForeColor = GruvboxTheme.Fg1
             };
             Controls.Add(lbl);
 
+            var lblBuscar = new Label
+            {
+                Text = "Filtrar:",
+                Location = new Point(S(14), S(40)),
+                AutoSize = true,
+                ForeColor = GruvboxTheme.Fg3
+            };
+            Controls.Add(lblBuscar);
+
             _txtSearch = new TextBox
             {
-                Location = new Point(14, 38),
-                Size = new Size(390, 26),
-                BackColor = Color.FromArgb(28, 33, 45),
-                ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle
+                Location = new Point(S(62), S(37)),
+                Size = new Size(S(352), S(24))
             };
+            GruvboxTheme.StyleTextBox(_txtSearch);
             _txtSearch.TextChanged += (s, e) => PopulateList(_txtSearch.Text);
             Controls.Add(_txtSearch);
 
-            var btnRefresh = new Button
+            var btnRefresh = new GruvboxButton
             {
                 Text = "Atualizar",
-                Location = new Point(410, 37),
-                Size = new Size(80, 26),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(42, 49, 66),
-                ForeColor = Color.White
+                Location = new Point(S(422), S(36)),
+                Size = new Size(S(84), S(26))
             };
-            btnRefresh.FlatAppearance.BorderColor = Color.FromArgb(62, 72, 95);
             btnRefresh.Click += (s, e) => { LoadProcesses(); PopulateList(_txtSearch.Text); };
             Controls.Add(btnRefresh);
 
             _listView = new ListView
             {
-                Location = new Point(14, 72),
-                Size = new Size(476, 282),
+                Location = new Point(S(14), S(70)),
+                Size = new Size(S(492), S(300)),
                 View = View.Details,
                 FullRowSelect = true,
                 MultiSelect = false,
                 HideSelection = false,
-                BackColor = Color.FromArgb(24, 28, 38),
-                ForeColor = Color.FromArgb(235, 240, 248),
+                BackColor = GruvboxTheme.Bg0Hard,
+                ForeColor = GruvboxTheme.Fg1,
                 BorderStyle = BorderStyle.FixedSingle
             };
-            _listView.Columns.Add("Processo", 210);
-            _listView.Columns.Add("Janela", 242);
+            _listView.Columns.Add("Processo", S(190));
+            _listView.Columns.Add("Janela", S(280));
             _listView.DoubleClick += (s, e) => ConfirmSelection();
             _listView.SelectedIndexChanged += (s, e) => { _btnSelect.Enabled = _listView.SelectedItems.Count > 0; };
             Controls.Add(_listView);
 
-            _btnSelect = new Button
+            _btnSelect = new GruvboxButton
             {
                 Text = "Selecionar",
-                Location = new Point(316, 364),
-                Size = new Size(86, 30),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(59, 130, 246),
-                ForeColor = Color.White,
+                IsPrimary = true,
+                Location = new Point(S(318), S(380)),
+                Size = new Size(S(96), S(30)),
                 Enabled = false
             };
-            _btnSelect.FlatAppearance.BorderSize = 0;
             _btnSelect.Click += (s, e) => ConfirmSelection();
             Controls.Add(_btnSelect);
 
-            var btnCancel = new Button
+            var btnCancel = new GruvboxButton
             {
                 Text = "Cancelar",
-                Location = new Point(408, 364),
-                Size = new Size(82, 30),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(42, 49, 66),
-                ForeColor = Color.White,
-                DialogResult = DialogResult.Cancel
+                Location = new Point(S(422), S(380)),
+                Size = new Size(S(84), S(30))
             };
-            btnCancel.FlatAppearance.BorderColor = Color.FromArgb(62, 72, 95);
+            btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(btnCancel);
-
-            AcceptButton = _btnSelect;
-            CancelButton = btnCancel;
 
             LoadProcesses();
             PopulateList("");
@@ -122,7 +122,7 @@ namespace AulaSocdSwitcher
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            MainForm.ApplyDarkTitleBar(Handle);
+            GruvboxTheme.ApplyDarkTitleBar(Handle);
         }
 
         private void LoadProcesses()
@@ -189,7 +189,7 @@ namespace AulaSocdSwitcher
                 var lvi = new ListViewItem(item.Name + ".exe");
                 lvi.SubItems.Add(item.Title);
                 lvi.Tag = item.Name;
-                if (item.HasWindow) lvi.ForeColor = Color.FromArgb(147, 197, 253);
+                if (item.HasWindow) lvi.ForeColor = GruvboxTheme.Yellow;
                 _listView.Items.Add(lvi);
             }
             _listView.EndUpdate();

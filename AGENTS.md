@@ -1,30 +1,42 @@
 # AGENTS.md — Guia para Agentes (Antigravity)
 
-Este repositório contém o **AULA HE SOCD & Profile Switcher**, um executável nativo para Windows (`AulaSocdSwitcher.exe`, ~42 KB, zero dependências externas) que alterna automaticamente o **SOCD** e perfis completos (incluindo LEDs por tecla e Game Mode) em teclados magnéticos **AULA / SONiX HE** via protocolo HID oficial (`0xAA`/`0x55`), tanto pelo **dongle 2.4GHz** quanto pelo **cabo USB**.
+Este repositório contém o **AULA HE Control** (executável `AulaSocdSwitcher.exe`, ~200 KB, zero dependências externas), um Hub completo em tema moderno **Gruvbox Dark** para teclados magnéticos **AULA / SONiX HE** via protocolo HID oficial (`0xAA`/`0x55`), operando tanto pelo **dongle 2.4GHz** quanto pelo **cabo USB**.
 
 ---
 
-## 1. Estrutura do Projeto
+## 1. Arquitetura Modular do Projeto (`v2.0.0`)
 
 - `src/AulaSocdSwitcher.csproj` — Projeto SDK-style `net48` (`WinExe`), sem pacotes NuGet externos.
-- `src/HidProtocol.cs` — P/Invoke nativo (`setupapi.dll`, `hid.dll`, `kernel32.dll`), descoberta automática de dispositivos suportados e transferência em chunks `0xAA`/`0x55` com I/O overlapped + timeout.
-- `src/ProfileManager.cs` — Captura de snapshots completos (`profiles/normal.json`, `profiles/cs2.json`), aplicação diferencial (envia apenas blocos alterados) e modo automático de fallback (detecta slots `pageType == 0x0B`).
-- `src/ProcessMonitor.cs` — Motor de avaliação das regras por processo (`ProcessRules` + `DefaultWhenIdle`); garante prioridade de segurança para qualquer regra ativa `DisableSocd`.
-- `src/MainForm.cs` — Interface gráfica minimalista dark-mode (`400 × 470`, DPI-aware, barra de título escura via `dwmapi.dll`) + System Tray integrado (minimizar `_` ou fechar `X` envia direto para a bandeja; clique esquerdo reabre), botão principal de toggle SOCD, lista limpa de regras por processo e menu `Opções ▾`.
-- `src/ProcessPickerForm.cs` — Seletor de processos em execução com filtro em tempo real para adicionar jogos/apps sem digitar nomes manualmente.
-- `installer/SetupProgram.cs` — Instalador e desinstalador nativo do Windows (`AulaSocdSwitcher-Setup.exe`) com `AulaSocdSwitcher.exe` embutido como recurso; instala em `%LOCALAPPDATA%\Programs\AulaSocdSwitcher`, cria atalhos, configura `HKCU\...\Run` com `--minimized` e registra desinstalador em `HKCU\...\Uninstall\AulaSocdSwitcher`.
-- `src/Config.cs` — Serialização JSON usando `System.Web.Script.Serialization.JavaScriptSerializer` (embutido no .NET Framework 4.8), com migração automática de `ProcessNames` (v1.0) para `ProcessRules` (v1.1+).
-- `src/Program.cs` — Entry point (`SetProcessDPIAware`), single-instance `Mutex` + `EventWaitHandle` (reabre a janela existente ao clicar novamente no `.exe`), `--minimized` e modo CLI (`--help`, `--list`, `--status`, `--cs2`, `--normal`, `--save-normal`, `--save-cs2`).
-- `build.ps1` — Script de build local e CI (com `/codepage:65001` no `csc.exe`). Gera `dist/AulaSocdSwitcher.exe` e `dist/AulaSocdSwitcher-Setup.exe`.
-- `.github/workflows/build.yml` — Compila o app e o instalador em `windows-latest`, roda smoke tests `--help`, gera `SHA256SUMS.txt`, sobe artifacts e cria GitHub Release em tags `v*`.
+- `src/Program.cs` — Entry point (`SetProcessDPIAware`), `Application.EnableVisualStyles()`, single-instance `Mutex` + `EventWaitHandle`, `--minimized`, CLI (`--help`, `--list`, `--status`, `--cs2`, `--normal`, `--save-normal`) e migração automática `LegacyMigrator`.
+- **`src/Domain/`**
+  - `KeyboardLayout.cs` — Mapa físico de coordenadas e HID Usage padrão das 61 teclas do **AULA MINI60HE MAX**.
+  - `HardwareModels.cs` — DTOs e codecs validados: `DeviceInfo`, `NativeLedModeInfo` (modos `1..19`), `LedLayerConfig`, `GameModeSettings` (`0x11`/`0x21`, 56 B), `MagneticRtTable` (`0x17`/`0x27`, 1024 B), `HidKeyCatalog`, `SocdModeInfo` (`1..4`) e `KeyMatrixTable` (`0x12`/`0x22` e `0x16`/`0x26`, 512 B).
+  - `KeyboardProfile.cs` — Schema de perfil (`profiles/<id>.json`).
+  - `AutomationConfig.cs` — Configuração principal (`config.json`, regras por processo, indicador SOCD) e `JsonFormatter`.
+  - `LegacyMigrator.cs` — Migração não-destrutiva da v1.x (`normal.json`/`cs2.json` -> `_legacy_backup/`, `padrao.json`, `sem-socd.json` + detecção automática do indicador visual de SOCD).
+- **`src/Hardware/`**
+  - `HidTransport.cs` — P/Invoke nativo (`setupapi.dll`, `hid.dll`, `kernel32.dll`), descoberta automática de interfaces vendor e framing `0xAA`/`0x55` em I/O overlapped com timeout e chunk delay seguro.
+  - `DeviceCommandQueue.cs` — Fila serializada para nunca colidir comandos HID entre threads (UI, automação, CLI).
+  - `AulaProtocol.cs` — Leitura/escrita de blocos (`GetDeviceInfo`, `ReadFullProfileBlocks`, `Read/WriteGameMode`, `Read/WriteMagneticRt`, `Read/WriteKeyMatrix`, `Read/WriteFnMatrix`, `WriteLedConfig`).
+  - `LiveLedStreamer.cs` — Engine de efeitos em camada dupla e streaming RAM ~25 FPS **estritamente em USB cabeado** (`0x32` / limpeza `0x36`).
+- **`src/Services/`**
+  - `ProfileService.cs` — CRUD de perfis, aplicação diferencial (envia apenas blocos modificados), composição do indicador visual de SOCD sobre os LEDs e remoção garantida de bytes `0x0B` quando SOCD está OFF.
+  - `AutomationService.cs` — Avaliador de processos em execução com prioridade estrita anti-VAC (`DisableSocd` sempre vence `EnableSocd`).
+  - `StartupService.cs` / `LogService.cs` — Registro em `HKCU\...\Run` e log rotacionado `watcher.log`.
+- **`src/UI/`**
+  - `Controls/GruvboxControls.cs` (`GruvboxTheme`, `GruvboxCard`, `GruvboxButton`, `GruvboxNavButton`, `GruvboxSegment`, `GruvboxSlider`) e `Controls/KeyboardViewControl.cs` (`LedPreview`, `SlotSelection`, `ActuationMap`, `KeyMap`).
+  - `Tabs/OverviewTab.cs`, `Tabs/LightingTab.cs`, `Tabs/ActuationTab.cs`, `Tabs/KeysSocdTab.cs`, `Tabs/PerformanceTab.cs`.
+  - `MainForm.cs` & `ProcessPickerForm.cs` — Hub Gruvbox Dark (`936×588`) com sidebar lateral, barra de título escura e integração completa com System Tray.
+- `installer/SetupProgram.cs` — Instalador/desinstalador Gruvbox Dark (`AulaSocdSwitcher-Setup.exe`) com upgrade transparente em `%LOCALAPPDATA%\Programs\AulaSocdSwitcher`.
+- `build.ps1` & `.github/workflows/build.yml` — Build via `dotnet` ou fallback `csc.exe /codepage:65001` e CI/CD de Releases.
 
 ---
 
 ## 2. Protocolo HID AULA / SONiX HE (`0xAA` / `0x55`)
 
 ### Descoberta de dispositivos
-- **Dongle 2.4GHz:** `VID = 0x0C45`, `PID = 0xFEFC` / `0xFEFE` (e variantes `0x0C45`), interface `UsagePage = 0xFF80` (`Usage = 0x0001` ou `0x0071`, `In=33 Out=33`, payload de 32 bytes -> chunks de **24 bytes**) ou `UsagePage = 0xFF68` (`In=65 Out=65`, chunks de **56 bytes**).
-- **USB Cabeado:** `VID = 0x0C45` (ex.: `0x80A1` MINI60HE MAX) ou `VID = 0x38A6` (`0x27xx`–`0x29xx`), interface `UsagePage = 0xFF68`, `Usage = 0x0061` (`In=65 Out=65`, payload de 64 bytes -> chunks de **56 bytes**).
+- **Dongle 2.4GHz:** `VID = 0x0C45`, `PID = 0xFEFC` / `0xFEFE` (e variantes `0x0C45`), interface `UsagePage = 0xFF80` (`Usage = 0x0001` ou `0x0071`, `In=33 Out=33`, payload de 32 B -> chunks de **24 B**, `ChunkDelayMs >= 25`) ou `UsagePage = 0xFF68`. **Não suporta streaming RGB live (`0x30`/`0x35`) no fw 1.53.**
+- **USB Cabeado:** `VID = 0x0C45` (ex.: `0x80A1` MINI60HE MAX) ou `VID = 0x38A6` (`0x27xx`–`0x29xx`), interface `UsagePage = 0xFF68`, `Usage = 0x0061` (`In=65 Out=65`, chunks de **56 B**). Suporta streaming live `0x32` (5 pacotes de 56 B).
 - Não exige privilégios de Administrador para abrir `GENERIC_READ | GENERIC_WRITE` nessas interfaces vendor-defined.
 
 ### Framing de pacotes
@@ -32,19 +44,19 @@ Este repositório contém o **AULA HE SOCD & Profile Switcher**, um executável 
 - **Cabeçalho de envio (8 bytes após Report ID):**
   `[0xAA, cmd, chunkLen, addr & 0xFF, (addr >> 8) & 0xFF, 0x00, isLast ? 1 : 0, 0x00]` + `data[0..chunkLen-1]`.
 - **Resposta esperada (ACK):**
-  `inBuf[1] == 0x55 && inBuf[2] == cmd` e `(inBuf[4] | (inBuf[5] << 8)) == addr`. Pacotes assíncronos (como notificação de bateria `0xFA`) devem ser ignorados enquanto aguarda o ACK correspondente.
+  `inBuf[1] == 0x55 && inBuf[2] == cmd` e `(inBuf[4] | (inBuf[5] << 8)) == addr`. Pacotes assíncronos (como bateria `0xFA`) devem ser ignorados enquanto aguarda o ACK.
 
-### Comandos suportados
-| Leitura | Escrita | Tamanho | Função |
+### Comandos suportados e verificados
+| Leitura | Escrita | Tamanho | Função e Detalhes |
 |---|---|---|---|
-| `0x10` | — | 56 B | `GET_DEVICE_INFO` (VID/PID, firmware, modo, bateria %, `currentProfile`, `maxProfile`) |
-| `0x11` | `0x21` | 56 B | `GET/SET_GAME_MODE` (Win lock, deadzones, polling rate, sleep, etc.) |
-| `0x12` | `0x22` | 512 B | `GET/SET_KEY` (128 slots × 4 bytes; **SOCD** usa `pageType = 0x0B`, `mode`, `key1`, `key2`; padrão é `0x00 0x00 0x00 0x00`) |
-| `0x13` | `0x23` | 16 B | `GET/SET_LED_EFFECT` (ao gravar, sempre definir assinaturas `t[4]=0xFF`, `t[14]=0xAA`, `t[15]=0x55`) |
-| `0x14` | `0x24` | 512 B | `GET/SET_CUSTOM_LED` (128 slots × 4 bytes: `ledId, R, G, B`; após gravar, reenviar `0x23` para forçar refresh visual imediato) |
-| `0x17` | `0x27` | 1024 B | `GET/SET_MAGNETIC_AXIS_RT` (128 teclas × 8 bytes: ponto de atuação e Rapid Trigger) |
-
-> **Importante sobre `SET_PROFILE (0x90)`:** em firmwares com `MaxProfile = 0` (como o MINI60HE MAX v1.53), o comando `0xAA 0x90 <idx>` retorna ACK `0x55 0x90 <idx>`, mas **não** troca perfil interno. A troca real de perfil é feita reenviando os blocos que diferem (`0x22`, `0x23`, `0x24`, etc.).
+| `0x10` | — | 56 B | `GET_DEVICE_INFO` (VID/PID, firmware, modo, bateria %) |
+| `0x11` | `0x21` | 56 B | `GET/SET_GAME_MODE`: `b[1]` locks (`1`=Win, `2`=AltTab, `4`=AltF4), `b[3]` sleep (`0..30`), `b[5]` polling (`0..6`), `b[6]` OS, `b[8..9]` deadzones, `b[11]` stability, `b[14]` autoCalib, `b[17]` NKRO; sempre clonar os 56 B (preserva `b[15]=0x01`). |
+| `0x12` | `0x22` | 512 B | `GET/SET_KEY` (128 slots × 4 B): `00`=Default, `01`=Mouse, `02`=Tecla (`b[2]=HID`, `0`=Desativada), `03`=Mídia, `0B <modo> <hid1> <hid2>`=SOCD (`1`=Key1, `2`=Key2, `3`=Última tecla, `4`=Neutro). |
+| `0x13` | `0x23` | 16 B | `GET/SET_LED_EFFECT` (`b[0]=1..19` nativo ou `20` custom; sempre gravar assinaturas `t[4]=0xFF`, `t[14]=0xAA`, `t[15]=0x55`). |
+| `0x14` | `0x24` | 512 B | `GET/SET_CUSTOM_LED` (128 slots × 4 B: `ledId, R, G, B`). Aguardar **`300ms`** antes de enviar `0x23` no dongle! |
+| `0x16` | `0x26` | 512 B | `GET/SET_FN_KEY` (128 slots × 4 B, mesma codificação de `0x12`/`0x22`; preservar slots `0x0D` de sistema/LED). |
+| `0x17` | `0x27` | 1024 B | `GET/SET_MAGNETIC_AXIS_RT` (128 × 8 B, unidade `0.01 mm`): `o+0` AxisType (preservar valor não-zero), `o+1` flags (`1`=ContinuousRT, `2`=Rampage), `o+2..3` trigger, `o+4..5` pressRT (`0`=OFF), `o+6..7` releaseRT. |
+| — | `0x32`/`0x36` | — | Streaming RAM USB (somente cabo USB; `0x36` limpa o frame live). |
 
 ---
 
@@ -52,32 +64,21 @@ Este repositório contém o **AULA HE SOCD & Profile Switcher**, um executável 
 
 1. **Nunca travar o dongle 2.4GHz:**
    - **NÃO** chamar `HidD_FlushQueue` antes das transferências.
-   - Sempre chamar `ResetEvent` antes de cada `ReadFile`/`WriteFile` em eventos manual-reset (evita spin-loop de `CancelIoEx` que trava o link RF do dongle).
-   - Manter `chunkDelayMs >= 25` entre chunks e pausas de `180–300ms` entre blocos diferentes (`SET_KEY`, `SET_CUSTOM_LED`, etc.).
-   - Evitar rajadas consecutivas grandes (ex.: `GET + SET + GET` = 66 pacotes seguidos). Preferir cache local (`keymatrix-backup.bin` / `profiles/*.json`) e envio diferencial.
-2. **Nunca enviar comandos destrutivos ou não verificados:**
+   - Sempre chamar `ResetEvent` antes de cada `ReadFile`/`WriteFile` em eventos manual-reset.
+   - Manter `chunkDelayMs >= 25` entre chunks, pausas de `180–300ms` entre blocos diferentes e **obrigatório `300ms`** após `SET_CUSTOM_LED (0x24)` antes de `SET_LED_EFFECT (0x23)`.
+   - **Nunca** iniciar streaming (`0x30`/`0x32`/`0x35`) quando `OutputReportLength < 65` (dongle 2.4GHz).
+2. **Preservar dados originais e nunca enviar comandos destrutivos:**
    - Nunca usar comandos de calibração (`0x64`–`0x6A`), OTA (`0x80`–`0x86`) ou factory reset (`0x0F`).
-   - Nunca enviar `SET_KEY (0x22)` parcial com `isLast=1` — sempre enviar os 512 bytes completos preservando todas as demais teclas do usuário.
+   - Nunca zerar bytes não editados ao gravar `0x21`, `0x22`, `0x26` ou `0x27` — sempre clonar o bloco lido do teclado e alterar apenas os campos/slots selecionados.
 3. **Compatibilidade com Anti-Cheat (VAC / Vanguard):**
    - **Nunca** adicionar hooks de teclado (`SetWindowsHookEx`, `SendInput`, drivers kernel/Interception) nem ler/injetar memória de processos de jogos.
-   - O aplicativo deve permanecer 100% passivo em relação ao jogo: apenas consultar `Process.GetProcessesByName(...)` e enviar pacotes HID oficiais de configuração ao teclado.
+   - Quando SOCD está desligado, remover **todos** os bytes `0x0B` da matriz enviada ao teclado.
 
 ---
 
-## 4. Diretrizes de Código, Build e Release
+## 4. Diretrizes de Código, Build e Teste Local
 
-- **Compatibilidade C# 5.0:** enquanto `build.ps1` mantiver fallback para `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`, **não usar sintaxe C# 6+** (evitar `$""`, `?.`, `out var`, `nameof`, `??=`, expression-bodied members). Manter zero dependências NuGet para continuar gerando um único `.exe` leve (~42 KB) sem DLLs externas.
-- **Testes antes de commitar:**
-  ```powershell
-  .\build.ps1
-  .\dist\AulaSocdSwitcher.exe --help
-  .\dist\AulaSocdSwitcher.exe --list
-  ```
-  Ao testar em hardware real, prefira `--status` (3 chunks somente leitura) antes de qualquer escrita.
-- **Privacidade no Git:** nunca commitar arquivos pessoais do usuário (`config.json`, `profiles/`, `keymatrix-backup.bin`, `watcher.log`, `dist/`). Todos estão protegidos no `.gitignore`.
-- **Publicação de nova versão:**
-  ```powershell
-  git tag v1.x.y
-  git push origin v1.x.y
-  ```
-  A GitHub Action gera automaticamente `AulaSocdSwitcher.exe`, `SHA256SUMS.txt` e publica a Release.
+- **Compatibilidade C# 5.0:** `build.ps1` usa `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` localmente. **NÃO usar sintaxe C# 6+** (evitar `$""`, `?.`, `out var`, `nameof`, `??=`, expression-bodied members).
+- **Testar localmente antes de commitar ou publicar tag:** nunca executar `git commit`, `git push` ou criar tag antes de testar no hardware real e receber aprovação do usuário.
+- **Não deixar GUI rodando no shell do agente:** iniciar o `.exe` GUI direto no `run_command` prende o mutex de instância única invisível ao desktop do usuário. Use apenas comandos CLI (`--help`, `--list`, `--status`) para verificação automatizada.
+- **Privacidade no Git:** nunca commitar `config.json`, `profiles/`, `watcher.log` ou `dist/`.

@@ -24,6 +24,7 @@ namespace AulaSocdSwitcher
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string configPath = Path.Combine(baseDir, "config.json");
             var config = AppConfig.LoadOrCreate(configPath);
+            LegacyMigrator.MigrateIfNeeded(baseDir, config);
 
             bool startMinimized = false;
             if (args != null && args.Length > 0)
@@ -63,24 +64,26 @@ namespace AulaSocdSwitcher
             string cmd = args[0].Trim().ToLowerInvariant();
             try
             {
+                var queue = new DeviceCommandQueue(config, null);
+                var profiles = new ProfileService(baseDir, config, queue);
+
                 switch (cmd)
                 {
                     case "--help":
                     case "-h":
-                        Console.WriteLine("AULA HE SOCD & Profile Switcher v1.2.0");
-                        Console.WriteLine("Uso sem argumentos: abre a interface grafica e monitora as regras de processos.");
+                        Console.WriteLine("AULA HE Control v2.0.0");
+                        Console.WriteLine("Uso sem argumentos: abre o Hub e monitora as regras de processos.");
                         Console.WriteLine("Comandos CLI:");
                         Console.WriteLine("  --minimized    Inicia minimizado direto na bandeja do Windows");
                         Console.WriteLine("  --list         Lista teclados AULA/SONiX HE suportados conectados");
                         Console.WriteLine("  --status       Mostra conexao, firmware e bateria do teclado");
-                        Console.WriteLine("  --cs2          Aplica modo CS2 / desliga SOCD agora");
-                        Console.WriteLine("  --normal       Aplica modo Normal / liga SOCD agora");
-                        Console.WriteLine("  --save-normal  Salva snapshot completo atual como profiles\\normal.json");
-                        Console.WriteLine("  --save-cs2     Salva snapshot completo atual como profiles\\cs2.json");
+                        Console.WriteLine("  --cs2          Desliga SOCD no perfil ativo (compativel v1.x)");
+                        Console.WriteLine("  --normal       Liga SOCD no perfil ativo (compativel v1.x)");
+                        Console.WriteLine("  --save-normal  Captura estado atual do teclado para o perfil Padrao");
                         return 0;
 
                     case "--list":
-                        var devs = HidProtocol.FindSupportedDevices(config);
+                        var devs = HidTransport.FindSupportedDevices(config);
                         Console.WriteLine("Dispositivos suportados encontrados: " + devs.Count);
                         foreach (var d in devs)
                         {
@@ -90,8 +93,7 @@ namespace AulaSocdSwitcher
                         return 0;
 
                     case "--status":
-                        var dev = HidProtocol.FindPrimaryDevice(config);
-                        var info = HidProtocol.GetDeviceInfo(dev, config.ChunkDelayMs);
+                        var info = queue.Run(dev => AulaProtocol.GetDeviceInfo(dev, config.ChunkDelayMs));
                         Console.WriteLine("Conexao  : " + info.ConnectionLabel);
                         Console.WriteLine("VID/PID  : 0x{0:X4}:0x{1:X4}", info.VendorId, info.ProductId);
                         Console.WriteLine("Firmware : " + info.FirmwareVersion);
@@ -99,24 +101,34 @@ namespace AulaSocdSwitcher
                         return 0;
 
                     case "--cs2":
-                        var rCs2 = ProfileManager.ApplyMode(config, baseDir, enableSocd: false);
-                        Console.WriteLine("Modo CS2 aplicado via {0} [{1}]", rCs2.Connection, rCs2.AppliedBlocks);
+                    {
+                        var active = profiles.GetActiveOrFirstProfile();
+                        var res = profiles.ApplyEffectiveState(active, socdOn: false, forceLedWrite: true, forceKeyWrite: true);
+                        Console.WriteLine("SOCD DESLIGADO em '{0}' via {1} [{2}]", res.ProfileName, res.Connection, res.AppliedBlocks);
                         return 0;
+                    }
 
                     case "--normal":
-                        var rNorm = ProfileManager.ApplyMode(config, baseDir, enableSocd: true);
-                        Console.WriteLine("Modo Normal aplicado via {0} [{1}]", rNorm.Connection, rNorm.AppliedBlocks);
+                    {
+                        var active = profiles.GetActiveOrFirstProfile();
+                        var res = profiles.ApplyEffectiveState(active, socdOn: true, forceLedWrite: true, forceKeyWrite: true);
+                        Console.WriteLine("SOCD LIGADO em '{0}' via {1} [{2}]", res.ProfileName, res.Connection, res.AppliedBlocks);
                         return 0;
+                    }
 
                     case "--save-normal":
-                        var sn = ProfileManager.CaptureProfile(config, baseDir, "normal", includeCustomLed: true, includeRt: false);
-                        Console.WriteLine("Perfil normal salvo: SOCD={0}, LED Mode={1}, RGB={2}", sn.Summary.SocdEnabled, sn.Summary.LedMode, sn.Summary.Rgb);
+                    {
+                        var p = profiles.CaptureFromKeyboard("padrao", "Padrão", includeRt: false);
+                        Console.WriteLine("Perfil '{0}' salvo (SOCD={1}).", p.Name, p.DefaultSocdEnabled);
                         return 0;
+                    }
 
                     case "--save-cs2":
-                        var sc = ProfileManager.CaptureProfile(config, baseDir, "cs2", includeCustomLed: true, includeRt: false);
-                        Console.WriteLine("Perfil cs2 salvo: SOCD={0}, LED Mode={1}, RGB={2}", sc.Summary.SocdEnabled, sc.Summary.LedMode, sc.Summary.Rgb);
+                    {
+                        var p = profiles.CaptureFromKeyboard("sem-socd", "Sem SOCD", includeRt: false);
+                        Console.WriteLine("Perfil '{0}' salvo (SOCD={1}).", p.Name, p.DefaultSocdEnabled);
                         return 0;
+                    }
 
                     default:
                         Console.Error.WriteLine("Comando desconhecido: " + cmd + " (use --help)");

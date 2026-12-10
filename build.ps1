@@ -11,7 +11,7 @@ $outExe = Join-Path $OutDir "AulaSocdSwitcher.exe"
 $setupExe = Join-Path $OutDir "AulaSocdSwitcher-Setup.exe"
 $srcDir = Join-Path $PSScriptRoot "src"
 $installerSrc = Join-Path (Join-Path $PSScriptRoot "installer") "SetupProgram.cs"
-$sources = Get-ChildItem -Path $srcDir -Filter "*.cs" | ForEach-Object { $_.FullName }
+$sources = Get-ChildItem -Path $srcDir -Filter "*.cs" -Recurse | Where-Object { $_.FullName -notmatch '\\(obj|bin)\\' } | ForEach-Object { $_.FullName }
 
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue

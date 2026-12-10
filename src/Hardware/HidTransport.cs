@@ -7,47 +7,30 @@ using System.Threading;
 
 namespace AulaSocdSwitcher
 {
-    public class HidInterfaceInfo
-    {
-        public ushort VendorId { get; set; }
-        public ushort ProductId { get; set; }
-        public ushort VersionNumber { get; set; }
-        public string Product { get; set; }
-        public ushort UsagePage { get; set; }
-        public ushort Usage { get; set; }
-        public ushort InputReportLength { get; set; }
-        public ushort OutputReportLength { get; set; }
-        public ushort FeatureReportLength { get; set; }
-        public string DevicePath { get; set; }
-        public string MatchedLabel { get; set; }
-    }
-
-    public class DeviceInfo
-    {
-        public string ConnectionLabel { get; set; }
-        public string Product { get; set; }
-        public ushort VendorId { get; set; }
-        public ushort ProductId { get; set; }
-        public string FirmwareVersion { get; set; }
-        public byte WorkMode { get; set; }
-        public int BatteryPercent { get; set; }
-        public bool Charging { get; set; }
-    }
-
-    public static class HidProtocol
+    public static class HidTransport
     {
         public const byte CMD_GET_DEVICE_INFO = 0x10;
         public const byte CMD_GET_GAME_MODE = 0x11;
         public const byte CMD_GET_KEY = 0x12;
         public const byte CMD_GET_LED_EFFECT = 0x13;
         public const byte CMD_GET_CUSTOM_LED = 0x14;
+        public const byte CMD_GET_MACRO = 0x15;
+        public const byte CMD_GET_FN_KEY = 0x16;
         public const byte CMD_GET_MAGNETIC_RT = 0x17;
+        public const byte CMD_GET_DKS = 0x18;
 
         public const byte CMD_SET_GAME_MODE = 0x21;
         public const byte CMD_SET_KEY = 0x22;
         public const byte CMD_SET_LED_EFFECT = 0x23;
         public const byte CMD_SET_CUSTOM_LED = 0x24;
+        public const byte CMD_SET_MACRO = 0x25;
+        public const byte CMD_SET_FN_KEY = 0x26;
         public const byte CMD_SET_MAGNETIC_RT = 0x27;
+        public const byte CMD_SET_DKS = 0x28;
+
+        // Streaming RAM somente USB cabeado (65B)
+        public const byte CMD_STREAM_LED_USB = 0x32;
+        public const byte CMD_CLEAR_LED_STREAM = 0x36;
 
         private const uint DIGCF_PRESENT = 0x00000002;
         private const uint DIGCF_DEVICEINTERFACE = 0x00000010;
@@ -414,23 +397,112 @@ namespace AulaSocdSwitcher
             }
         }
 
-        public static DeviceInfo GetDeviceInfo(HidInterfaceInfo dev, int chunkDelayMs = 25)
+        // Envia 1 frame RGB em RAM (SOMENTE USB cabeado >= 65B via CMD_STREAM_LED_USB = 0x32)
+        public static bool SendUsbLiveRgbFrame(IntPtr handle, int reportLen, byte[] rgb512, int[] sortedSlots)
         {
-            byte[] t = TransferBlock(dev, CMD_GET_DEVICE_INFO, 56, null, 1200, 1, chunkDelayMs);
-            ushort vid = (ushort)(t[4] | (t[5] << 8));
-            ushort pid = (ushort)(t[6] | (t[7] << 8));
-            double ver = ((t[8] & 0x0F) + (((t[8] & 0xF0) >> 4) * 10) + (t[9] * 100)) / 100.0;
-            return new DeviceInfo
+            if (!IsValidHandle(handle) || reportLen < 65 || rgb512 == null || rgb512.Length < 512 || sortedSlots == null || sortedSlots.Length == 0)
+                return false;
+
+            int payloadLen = reportLen - 1;
+            int totalBytes = sortedSlots.Length * 4;
+            byte[] packed = new byte[totalBytes];
+            for (int i = 0; i < sortedSlots.Length; i++)
             {
-                ConnectionLabel = dev.MatchedLabel,
-                Product = dev.Product,
-                VendorId = vid,
-                ProductId = pid,
-                FirmwareVersion = ver.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
-                WorkMode = t[16],
-                BatteryPercent = t[17],
-                Charging = t[18] != 0
-            };
+                int slot = sortedSlots[i];
+                packed[i * 4] = (byte)slot;
+                packed[i * 4 + 1] = rgb512[slot * 4 + 1];
+                packed[i * 4 + 2] = rgb512[slot * 4 + 2];
+                packed[i * 4 + 3] = rgb512[slot * 4 + 3];
+            }
+
+            int chunkSize = Math.Min(56, ((payloadLen - 8) / 4) * 4);
+            int totalChunks = (int)Math.Ceiling((double)totalBytes / chunkSize);
+            for (int m = 0; m < totalChunks; m++)
+            {
+                int addr = m * chunkSize;
+                int len = Math.Min(chunkSize, totalBytes - addr);
+                byte[] outBuf = new byte[reportLen];
+                outBuf[0] = 0x00;
+                outBuf[1] = 0xAA;
+                outBuf[2] = CMD_STREAM_LED_USB;
+                outBuf[3] = (byte)len;
+                outBuf[4] = (byte)(addr & 0xFF);
+                outBuf[5] = (byte)((addr >> 8) & 0xFF);
+                outBuf[6] = 0x00;
+                outBuf[7] = (byte)((m == totalChunks - 1) ? 1 : 0);
+                outBuf[8] = 0x00;
+                Array.Copy(packed, addr, outBuf, 9, len);
+                if (!WriteRawOverlapped(handle, outBuf, 150)) return false;
+                if (m < totalChunks - 1) Thread.Sleep(2);
+            }
+            return true;
+        }
+
+        public static IntPtr OpenStreamHandle(HidInterfaceInfo dev)
+        {
+            return CreateFile(dev.DevicePath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+        }
+
+        public static void CloseStreamHandle(IntPtr handle)
+        {
+            if (handle != IntPtr.Zero && handle != INVALID_HANDLE_VALUE)
+                CloseHandle(handle);
+        }
+
+        public static bool IsValidHandle(IntPtr handle)
+        {
+            return handle != IntPtr.Zero && handle != INVALID_HANDLE_VALUE;
+        }
+
+        public static void ClearLiveRgbStream(HidInterfaceInfo dev)
+        {
+            // No dongle 2.4GHz (<65B) nunca enviamos comandos de stream (evita apagar LEDs no fw 1.53)
+            if (dev == null || dev.OutputReportLength < 65) return;
+            try
+            {
+                IntPtr h = OpenStreamHandle(dev);
+                if (!IsValidHandle(h)) return;
+                try
+                {
+                    byte[] outBuf = new byte[dev.OutputReportLength];
+                    outBuf[0] = 0x00;
+                    outBuf[1] = 0xAA;
+                    outBuf[2] = CMD_CLEAR_LED_STREAM;
+                    outBuf[7] = 0x01;
+                    WriteRawOverlapped(h, outBuf, 250);
+                    Thread.Sleep(25);
+                }
+                finally { CloseHandle(h); }
+            }
+            catch { }
+        }
+
+        private static bool WriteRawOverlapped(IntPtr h, byte[] outBuf, int timeoutMs)
+        {
+            IntPtr evW = CreateEvent(IntPtr.Zero, true, false, null);
+            try
+            {
+                ResetEvent(evW);
+                var ovW = new NativeOverlapped { EventHandle = evW };
+                uint written = 0;
+                bool wOk = WriteFile(h, outBuf, (uint)outBuf.Length, out written, ref ovW);
+                int wErr = wOk ? 0 : Marshal.GetLastWin32Error();
+                if (!wOk && wErr == ERROR_IO_PENDING)
+                {
+                    if (WaitForSingleObject(evW, (uint)timeoutMs) == WAIT_OBJECT_0)
+                        wOk = GetOverlappedResult(h, ref ovW, out written, false);
+                    else
+                    {
+                        CancelIoEx(h, IntPtr.Zero);
+                        return false;
+                    }
+                }
+                return wOk;
+            }
+            finally
+            {
+                if (evW != IntPtr.Zero) CloseHandle(evW);
+            }
         }
     }
 }
